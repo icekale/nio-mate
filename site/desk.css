@@ -127,16 +127,21 @@
 .over { min-width: 0; padding: 0 14px; }
 .over > p { display: flex; align-items: center; justify-content: space-between; height: 42px; color: var(--muted); font-size: 12px; }
 .over > p b { color: var(--ink); font-size: 14px; }
-.stage { display: flex; align-items: center; gap: 8px; min-height: 196px; padding: 14px 8px 14px 16px; border-radius: 14px; background: var(--stage); }
+.stage { display: flex; align-items: center; gap: 8px; min-height: 160px; padding: 8px 8px 8px 16px; border-radius: 14px; background: var(--stage); }
 :root[data-skin="firefly"] .stage { color: #fff; }
 .stage > div { flex: none; width: 132px; }
 .stage b { display: block; font-size: 17px; line-height: 1.3; }
-.stage > div > span { font-size: 12px; }
-.stage .fix { display: block; margin-top: 6px; padding: 4px 8px; border-radius: 7px; background: #fef3c7; color: #92400e; font-weight: 600; }
+.stage > div > span { display: block; font-size: 12px; }
 .stage .soc { display: flex; align-items: baseline; justify-content: space-between; margin-top: 14px; font-weight: 500; }
 .stage strong { font-size: 26px; font-weight: 500; line-height: 1.2; letter-spacing: -.03em; }
 .stage .bar { margin: 4px 0 0; }
-.stage img { flex: 1; width: 0; min-width: 0; object-fit: contain; }
+.stage img { flex: 1; width: 0; min-width: 0; max-height: 134px; object-fit: contain; }
+.now { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 1px; margin: 10px 0 0; border: 1px solid var(--line); border-radius: 10px; overflow: hidden; background: var(--line); font-size: 12px; }
+.now div { padding: 4px 11px 5px; background: #fff; }
+.now dt { color: var(--muted); font-size: 11px; white-space: nowrap; }
+.now dd { margin: 0; font-weight: 600; white-space: nowrap; }
+.now .warn { background: #fef3c7; }
+.now .warn dd { color: #92400e; }
 .facts { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 0 14px; }
 .facts h3 { margin: 12px 2px 6px; color: var(--ink); font-size: 12.5px; }
 .facts dl { padding: 0 11px; border: 1px solid var(--line); border-radius: 10px; background: #fff; font-size: 12px; }
@@ -180,14 +185,20 @@
   .side-bar :is(h3, .pages), .side-bar img, .facts > div + div { display: none; }
   .side-bar nav { display: flex; margin: 0 0 0 16px; }
   .facts { grid-template-columns: minmax(0, 1fr); }
-  .stage { min-height: 160px; }
+  .stage { min-height: 138px; }
+  .stage .soc { margin-top: 8px; }
+  .now, .facts h3 { margin-top: 8px; }
+  .facts dl div:nth-child(3) { display: none; }
   :root[data-skin="firefly"] .stage { background-size: auto 46%; }
+  :root[data-skin="onvo"] .stage { background: linear-gradient(#0000 76%, #a5240a 76.4%, #8f1c08), linear-gradient(90deg, #9a1a0c, #b3240b 48%, #ffb27e 48.2%, #ff8d50 66%, #f95417); }
   .menubar button { margin-right: 60px; }
 }
 @media (max-width: 360px) {
+  .desk { height: 520px; }
   .banner { grid-template-columns: minmax(0, 1fr); padding: 9px 10px; font-size: 11px; }
   .banner svg { display: none; }
   :root[data-skin="firefly"] .stage { background: #1d2f71; }
+  :root[data-skin="onvo"] .stage { background: linear-gradient(#0000 76%, #a5240a 76.4%, #8f1c08), linear-gradient(90deg, #9a1a0c, #b3240b 63%, #ffb27e 63.2%, #f95417); }
 }
 @media (prefers-reduced-motion: no-preference) {
   :is(.tray, .window, .banner) { transition: opacity .16s, transform .22s cubic-bezier(.23, 1, .32, 1); }
@@ -199,6 +210,17 @@
   @keyframes turn { to { transform: rotate(360deg); } }
 }
 
+/* 桌面窄的时候只放一组，六项车况排紧一点 */
+@container desk (max-width: 560px) {
+  .facts { grid-template-columns: minmax(0, 1fr); }
+  .facts > div + div { display: none; }
+  .now { grid-template-columns: 1fr 1.16fr 1fr; }
+  .now div { padding-inline: 7px; }
+}
+@container desk (max-width: 330px) {
+  .now { grid-template-columns: 1fr 1fr; }
+  .now div { padding-block: 2px 3px; }
+}
 /* 英文比中文长：窄的时候字小一点，放不下的次要内容收起来，不折行 */
 :root:lang(en) :is(.desk .lines, .desk .foot, .ways button, .facts dd) { white-space: nowrap; }
 :root:lang(en) .facts dl { padding-inline: 9px; font-size: 11px; }
@@ -222,7 +244,6 @@
   :root:lang(en) .lines .link { margin-right: -4px; padding-inline: 4px; font-size: 12px; }
 }
 @media (max-width: 360px) {
-  :root:lang(en) .desk { height: 520px; }
   :root:lang(en) .foot { flex-wrap: wrap; }
   :root:lang(en) .foot span { order: -1; flex-basis: 100%; }
   :root:lang(en) .foot .open { margin-left: auto; }

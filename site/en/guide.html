@@ -54,10 +54,10 @@
 
 <section class="index" aria-label="Feature list">
   <div><h2>Vehicle status</h2><p><a href="#home">Overview</a><a href="#dispatch">Charging plan</a><a href="#ota">Software updates</a><a href="#tray">Menu bar panel and desktop widget</a></p></div>
-  <div><h2>Trips and places</h2><p><a href="#drives">Trip log</a><a href="#map">Trip map and timeline</a><a href="#places">Places</a><a href="#fence">Geofences</a><a href="#journeys">Journeys</a></p></div>
+  <div><h2>Trips and places</h2><p><a href="#drives">Trip log</a><a href="#map">Trip map and timeline</a><a href="#places">Places</a><a href="#fence">Geofences</a><a href="#journeys">Journeys</a><a href="#camping">Camping log</a></p></div>
   <div><h2>Charging, swaps and battery</h2><p><a href="#swaps">Swap archive</a><a href="#charge">Charging records</a><a href="#battery">Battery & range</a><a href="#orders">Service orders</a></p></div>
   <div><h2>Statistics and costs</h2><p><a href="#overview">Totals</a><a href="#trends">Trends</a><a href="#badges">Achievements & posters</a></p></div>
-  <div><h2>Notifications, rewards, connections</h2><p><a href="#alerts">Notifications and monthly report</a><a href="#rewards">Check-in and rewards</a><a href="#ha">Home Assistant</a><a href="#accounts">Several accounts at once</a><a href="#former">Former car</a><a href="#visitors">Household members and rights</a><a href="#skin">Colours of the three brands</a><a href="#language">Interface language</a><a href="#android">Android app</a><a href="#server">Show NAS records on the Mac</a><a href="#backup">Backup and restore</a></p></div>
+  <div><h2>Notifications, rewards, connections</h2><p><a href="#alerts">Notifications and monthly report</a><a href="#rewards">Check-in and rewards</a><a href="#ha">Home Assistant</a><a href="#ask">AI access</a><a href="#accounts">Several accounts at once</a><a href="#former">Former car</a><a href="#visitors">Household members and rights</a><a href="#skin">Colours of the three brands</a><a href="#language">Interface language</a><a href="#android">Android app</a><a href="#server">Show NAS records on the Mac</a><a href="#backup">Backup and restore</a></p></div>
 </section>
 
 <section id="car" data-group="Vehicle status">
@@ -65,7 +65,7 @@
   <article class="item pic" id="home">
     <div><h3>Overview</h3><p class="path">Overview → Overview</p><p>Battery level, range, lock, doors and windows, tyre pressure, temperature, warnings and odometer on one page. Anything that needs attention is marked yellow.</p>
     <ul class="plain-list"><li>An unlocked car, open doors or windows and a wrong tyre pressure are stated with which door or tyre it is</li><li>Below the car name you see where it is parked and for how long. Click it to open the map. While charging you also see the power and when the battery is expected to be full</li><li>The latest trip, charge or swap, this month's driving and which car to charge first</li><li>Click the range to switch between CLTC range and estimated range</li><li>Open "Full status" at the bottom for battery, body, tyres, cabin, software and maintenance. "Show all data" there lists the other readings from NIO as cards, which you can drag to reorder or hide</li><li>The picture comes from NIO and has the colour and wheels of your car. You can use your own photo instead</li><li>On a phone, tap the car name at the top to choose a car, and pull down to refresh the status</li><li>After the first sign-in, it shows how far the import of earlier records has got</li></ul></div>
-    <img data-shot="en/$-web.webp" src="../img/en/nio-web.webp" width="1920" height="1200" loading="lazy" alt="Web version home page: battery level, range, body and cabin">
+    <img data-shot="en/$-web.webp" src="../img/en/nio-web.webp" width="1920" height="1200" loading="lazy" alt="Web version home page: battery level, range, where the car is parked, and its lock, doors and windows, tyre pressure, temperature, warnings and odometer">
   </article>
   <article class="item" id="dispatch">
     <div><h3>Charging plan</h3><p class="path">Overview → Charging plan</p><p>With several cars in the household, see which one to charge first tonight.</p>
@@ -105,6 +105,10 @@
     <div><h3>Journeys</h3><p class="path">Trips → Journeys</p><p>Collects the trips, charging and swaps of one long journey.</p>
     <ul class="plain-list"><li>Outings with a night away from home and more than 150 km are listed automatically, with name, cities, distance, charging and swaps filled in</li><li>You can change the name and dates, add notes, or create one yourself by choosing dates</li><li>Energy use of the whole journey, and the share of time spent driving, charging or swapping, and parked</li></ul></div>
   </article>
+  <article class="item" id="camping" data-words="overnight camp vehicle to load v2l power">
+    <div><h3>Camping log</h3><p class="path">Trips → Camping log</p><p>Using camping mode, or powering devices from the car, is recorded automatically.</p>
+    <ul class="plain-list"><li>Time, place, nights, outside temperature, energy used and energy supplied to devices</li><li>While camping, it estimates how long the remaining battery will last</li><li>You can turn it into a picture to share. The place is only included if you tick it</li><li>Not yet checked with real camping or powering devices</li></ul></div>
+  </article>
 </section>
 
 <section id="energy" data-group="Charging, swaps and battery">
@@ -127,23 +131,23 @@
   </article>
   <article class="item" id="orders">
     <div><h3>Service orders</h3><p class="path">Energy → Service orders</p><p>Swap, maintenance and other orders. Open one for details.</p>
-    <ul class="plain-list"><li>The amount paid and the benefits used for maintenance are read automatically and included in the total cost</li><li>You can correct a wrong amount, and add tyres you bought elsewhere</li></ul></div>
+    <ul class="plain-list"><li>Lists the orders of the car you choose. Choose "All cars" to list them all</li><li>The amount paid and the benefits used for maintenance are read automatically and included in the total cost</li><li>You can correct a wrong amount, and add tyres you bought elsewhere</li><li>"Swap statistics" shows how much was covered by benefits, vouchers and subsidies</li></ul></div>
   </article>
 </section>
 
 <section id="stats" data-group="Statistics and costs">
   <h2>Statistics and costs</h2>
   <article class="item" id="overview">
-    <div><h3>Totals</h3><p class="path">Statistics → Totals</p><p>Distance, energy use and costs for the last 7 days, the last 30 days, a year or dates you choose.</p>
-    <ul class="plain-list"><li>For a car with a rented battery, the rent is read from the NIO bill automatically. You enter the insurance yourself</li><li>How much petrol money was saved compared with a petrol car of the same class. Fuel prices update automatically every day</li><li>Click a day in the calendar to see the distance and costs of that week</li><li>Driving habits show hard acceleration, hard braking and sharp turns per 100 km</li><li>Distance with assisted driving, split into highway and city NOP+, updated the next day</li><li>Several cars can be added together, and cars that are not in an account can be left out</li></ul></div>
+    <div><h3>Totals</h3><p class="path">Statistics → Totals</p><p>Distance, energy use and costs. It opens with the last 12 months, and you can switch to the last 7 or 30 days, a year or dates you choose.</p>
+    <ul class="plain-list"><li>Each month's distance is next to the same month last year, and you see whether figures are higher or lower than a year earlier</li><li>Click a bar to see only that month</li><li>For a car with a rented battery, the rent is read from the NIO bill automatically. You enter the insurance yourself</li><li>How much petrol money was saved compared with a petrol car of the same class. Fuel prices update automatically every day</li><li>Click a day in the calendar to see the distance and costs of that week</li><li>Driving habits show hard acceleration, hard braking and sharp turns per 100 km</li><li>Distance with assisted driving, split into highway and city NOP+, updated the next day</li><li>Checked against NIO: for each finished month, distance, number of swaps and kWh charged are compared with NIO's monthly report, and swap costs with the orders. Larger differences are explained</li><li>Choose "All cars" to add them together. Cars that are not in an account can be left out</li></ul></div>
   </article>
   <article class="item" id="trends">
     <div><h3>Trends</h3><p class="path">Statistics → Trends</p><p>Long-term changes. All charts can switch to another time range together.</p>
-    <ul class="plain-list"><li>Each month's distance next to the same month last year</li><li>Energy use, number of charges and swaps, and costs</li><li>Battery level and outside temperature go back to the earliest trip. Cabin temperature and tyre pressure are recorded from when you started using the app</li></ul></div>
+    <ul class="plain-list"><li>Energy use of each month</li><li>Battery level and outside temperature go back to the earliest trip. Cabin temperature and tyre pressure are recorded from when you started using the app</li></ul></div>
   </article>
   <article class="item" id="badges">
     <div><h3>Achievements & posters</h3><p class="path">Statistics → Achievements & posters</p><p>Badges, personal records and the date of every 10,000 km.</p>
-    <ul class="plain-list"><li>The year in review shows each year's distance, the month with the most driving, the cities visited and how the battery changed</li><li>You can create a poster to share, for one year or for all time</li><li>The poster contains no places, licence plates or account details</li></ul></div>
+    <ul class="plain-list"><li>The year in review shows each year's distance, the month with the most driving, the cities visited and how the battery changed</li><li>You can create a poster to share, for one year or for all time, in several styles</li><li>Light trails: all the roads you drove on one night picture, brighter where you drive more</li><li>My car's MBTI: four letters worked out from your real trips, just for fun</li><li>Posters contain no place names, licence plates or account details. Light trails leave out the area around starts, destinations and places you often go. People who know the roads may still recognise them, so check the picture before you share it</li></ul></div>
   </article>
 </section>
 
@@ -155,11 +159,15 @@
   </article>
   <article class="item" id="rewards" data-words="mystery box points">
     <div><h3>Check-in and rewards</h3><p class="path">Rewards → Points check-in, Automatic tasks, Stock alerts</p><p>See the check-in calendar, points and rewards you can collect.</p>
-    <ul class="plain-list"><li>The daily check-in runs at 9 am Beijing time. The Mac version checks in automatically by default, the Docker version only reads the status</li><li>After an automatic check-in, the daily card is collected too. This never uses a make-up card</li><li>Automatic make-up check-ins, collecting rewards and opening mystery boxes are off by default. With automatic collecting on, rewards of rewards centre tasks are collected too</li><li>It can complete tasks for reading articles, watching videos, sharing posters and viewing campaign pages, or visit the surprise shop every day. All of these are off by default. Posters are only reported as shared and never really shared</li><li>When these are on, requests are sent to NIO with your account. Decide for yourself whether to turn them on</li><li>Stock alerts for swap vouchers and driving service vouchers need separate sign-in details</li><li>ONVO accounts show reward tasks and the "Daily card" scratch card. Automatic scratching and collecting can be turned on. They are off by default and still being tested</li></ul></div>
+    <ul class="plain-list"><li>The daily check-in runs at 9 am Beijing time. The Mac version checks in automatically by default, the Docker version only reads the status</li><li>After an automatic check-in, the daily card is collected too. This never uses a make-up card</li><li>Automatic make-up check-ins, collecting rewards and opening mystery boxes are off by default. With automatic collecting on, rewards of rewards centre tasks are collected too</li><li>It can complete tasks for reading articles, watching videos, sharing posters and viewing campaign pages, or visit the surprise shop every day. All of these are off by default. Posters are only reported as shared and never really shared</li><li>When these are on, requests are sent to NIO with your account. Decide for yourself whether to turn them on</li><li>Stock alerts for swap vouchers and driving service vouchers need separate sign-in details</li><li>ONVO accounts show reward tasks and the "Daily card" scratch card. Automatic scratching and collecting can be turned on. They are off by default and still being tested</li><li>Firefly accounts can check in every day, show the tasks and points of the season, and complete viewing tasks automatically. All of this is off by default</li></ul></div>
   </article>
   <article class="item" id="ha" data-words="smart home mqtt automation">
-    <div><h3>Home Assistant</h3><p class="path">Settings → Sync & settings → MQTT</p><p>Once connected through MQTT, entities for battery level, doors and windows, charging, position and more appear automatically.</p>
-    <ul class="plain-list"><li>You need your own MQTT server. Off by default</li><li>The messages include the vehicle position, so control who can access the server</li></ul></div>
+    <div><h3>Home Assistant</h3><p class="path">Settings → Sync & settings → Home Assistant, MQTT</p><p>Battery level, range, doors and windows, tyre pressure, position and picture of each car appear in Home Assistant.</p>
+    <ul class="plain-list"><li>Docker version: create a key, install the <a href="https://github.com/icekale/ha-nio-mate/blob/main/README.en.md">NIO Mate plug-in</a> in Home Assistant and enter the key there</li><li>The Mac version connects through MQTT. You need your own MQTT server. Off by default</li><li>The plug-in comes with a car card, which works either way</li><li>It can only read and can't control the car</li><li>The data includes the vehicle position, so keep the key and the MQTT server safe</li></ul></div>
+  </article>
+  <article class="item" id="ask" data-words="mcp claude codex cursor ask question">
+    <div><h3>AI access</h3><p class="path">Settings → Sync & settings → AI access</p><p>Lets AI tools that support MCP read your records, so you can ask questions in plain language.</p>
+    <ul class="plain-list"><li>For example, "How much more energy did I use this winter than last winter?"</li><li>Off by default. It needs a key you create, and can only read</li><li>Places, coordinates and notes are not shared by default</li><li>Whatever the AI reads is sent to its provider</li></ul></div>
   </article>
   <article class="item" id="accounts" data-words="family onvo firefly brand add account sign out unlink">
     <div><h3>Several accounts at once</h3><p class="path">Settings → My accounts</p><p>NIO, ONVO and Firefly accounts and those of your family can be signed in at the same time. All cars are in one list.</p>
@@ -190,12 +198,12 @@
     <ul class="plain-list"><li>Click "Search the local network" or enter the dashboard address yourself, then enter the access password</li><li>Once connected, this Mac no longer reads from NIO a second time, and notifications also come from the server</li><li>After disconnecting, the Mac uses its own records again</li></ul></div>
   </article>
   <article class="item" id="backup">
-    <div><h3>Backup and restore</h3><p class="path">Settings → Sync & settings → Automatic backup, Local files</p><p>Backs up all data automatically every day. You can also export the records of one car to a file.</p>
-    <ul class="plain-list"><li>Automatic backups are encrypted and saved to another disk, a NAS directory or WebDAV. The latest 30 are kept in each place. Off by default</li><li>On a new machine or after reinstalling, choose "Restore an automatic backup" on the sign-in page. Sign-ins, records and settings all come back</li><li>Keep the backup password safe. Without it, a backup can't be opened</li><li>The file of a single car contains no sign-in details or car photos. When you restore it, trips and charges added after the backup are kept</li></ul></div>
+    <div><h3>Backup and restore</h3><p class="path">Settings → Sync & settings → Automatic backup, Local files</p><p>Backs up all data automatically every day. You can also export the records and keep them yourself.</p>
+    <ul class="plain-list"><li>Automatic backups are encrypted and saved to another disk, a NAS directory or WebDAV. The latest 30 are kept in each place. Off by default</li><li>On a new machine or after reinstalling, choose "Restore an automatic backup" on the sign-in page. Sign-ins, records and settings all come back</li><li>Keep the backup password safe. Without it, a backup can't be opened</li><li>The file of a single car contains no sign-in details or car photos. When you restore it, trips and charges added after the backup are kept</li><li>"Export all data" saves the records of every car as one ZIP of CSV spreadsheets and GPX tracks, which open without NIO Mate</li></ul></div>
   </article>
 </section>
 
-<p class="after">Written for v2.14.0. Screenshots use demo data. What you can see depends on the model and the rights of the account.</p>
+<p class="after">Written for v2.15.0. Screenshots use demo data. What you can see depends on the model and the rights of the account.</p>
 <p class="turn"><a href="install.html">Previous: Install</a><a href="faq.html">Next: FAQ</a></p>
 </main>
 </div>

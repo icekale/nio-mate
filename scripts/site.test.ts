@@ -42,8 +42,8 @@ test("首屏的演示桌面：车图都在，提醒的文字和应用发的一�
 
 test("首屏的演示桌面：两种语言的字一一对应，英文和应用一样", () => {
   // 主页自己写的，应用里没有这几句
-  const own = new Set(["mine", "picture", "hide", "hideNote", "close", "syncedNow"]);
-  const samples: Record<string, string[]> = { lowText: ["18", "87"], battery: ["75"], range: ["450 km"], actual: ["364 km"], full: ["14:35"], read: ["ES6", "2 分钟前"], refresh: ["ES6"], refreshing: ["ES6"], switched: ["ES6"] };
+  const own = new Set(["mine", "picture", "hide", "hideNote", "close", "syncedNow", "place", "tripAt", "route"]);
+  const samples: Record<string, string[]> = { lowText: ["18", "87"], battery: ["75"], range: ["450 km"], actual: ["364 km"], full: ["14:35"], read: ["ES6", "2 分钟前"], refresh: ["ES6"], refreshing: ["ES6"], switched: ["ES6"], swaps: ["3"] };
   const known = Object.entries({ ...serverWords, ...words });
   const patterns = known.filter(([source]) => /\{\d\}/.test(source) && /[\u4e00-\u9fff]/.test(source)).sort(([a], [b]) => b.replace(/\{\d\}/g, "").length - a.replace(/\{\d\}/g, "").length);
   // 先找整句，再找带值的句子，值也照样翻译
