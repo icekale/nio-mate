@@ -4339,7 +4339,8 @@ async fn perform_welfare<T: Transport>(
                     let closed = (was_held && !closed.is_empty()).then(|| closed.to_string());
                     let error = result.error.clone().or(closed);
                     let gone = error.as_deref().is_some_and(|e| e.contains("不存在"));
-                    (error, result.is_final() || gone)
+                    // A box that was received waits all the same: the words alone are not final.
+                    (error, result.is_final() || gone && !was_held)
                 }
                 Err(message) => (Some(message), false),
             };
