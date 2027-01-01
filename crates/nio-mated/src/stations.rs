@@ -206,7 +206,6 @@ pub(crate) async fn numbered_station_live(
     number: &str,
     now: i64,
 ) -> Result<StationLive, String> {
-    let brand = login.brand;
     let mut machine = SessionMachine::new();
     machine.restore(Some(login), now);
     let mut client = SessionClient {
@@ -214,7 +213,7 @@ pub(crate) async fn numbered_station_live(
         transport,
         now_ms: now,
     };
-    let url = nio_fetch::station_batteries_url(brand, number, vehicle_id).map_err(|_| FAILED)?;
+    let url = nio_fetch::station_batteries_url(number, vehicle_id).map_err(|_| FAILED)?;
     let headers = BTreeMap::new();
     let (_, body) = client
         .fetch(url.as_str(), "GET", &headers, None, &mut NoRenewer)
@@ -479,10 +478,10 @@ mod tests {
         assert_eq!(with_login, [false, false, true, true]);
     }
 
-    /// Notes the host and query of the battery question for an ONVO login.
-    struct Onvo(Mutex<Vec<String>>);
+    /// Notes the host and query of the battery question.
+    struct Gateway(Mutex<Vec<String>>);
 
-    impl Transport for Onvo {
+    impl Transport for Gateway {
         async fn send(&self, request: HttpRequest) -> Result<nio_fetch::HttpResponse, String> {
             let path = request.url.path().to_string();
             let query: HashMap<_, _> = request.url.query_pairs().into_owned().collect();
@@ -511,7 +510,7 @@ mod tests {
     }
 
     #[tokio::test]
-    async fn onvo_asks_its_own_gateway_with_its_own_signature() {
+    async fn onvo_and_firefly_ask_nio_gateway_with_their_own_signatures() {
         let vectors = concat!(
             env!("CARGO_MANIFEST_DIR"),
             "/../../fixtures/session/vectors.json"
@@ -520,15 +519,23 @@ mod tests {
         let mut login: SavedLogin =
             serde_json::from_value(vectors["shapes"]["savedAccount"]["login"].clone()).unwrap();
         login.expires_at = None;
-        login.brand = nio_auth::Brand::Onvo;
-        let onvo = Onvo(Mutex::default());
-        let live = station_live(&onvo, login, "vehicle-1", "示例二路", 7)
-            .await
-            .unwrap();
-        assert_eq!((live.ready, live.total), (1, 2));
-        assert_eq!(
-            *onvo.0.lock().unwrap(),
-            ["app-alps.nio.com 101549 1100173 1100173 true"]
-        );
+        for (brand, asked) in [
+            (
+                nio_auth::Brand::Onvo,
+                "app.nio.com 101549 1100173 1100173 true",
+            ),
+            (
+                nio_auth::Brand::Firefly,
+                "app.nio.com 101987 1100512 1100512 true",
+            ),
+        ] {
+            login.brand = brand;
+            let gateway = Gateway(Mutex::default());
+            let live = station_live(&gateway, login.clone(), "vehicle-1", "示例二路", 7)
+                .await
+                .unwrap();
+            assert_eq!((live.ready, live.total), (1, 2));
+            assert_eq!(*gateway.0.lock().unwrap(), [asked]);
+        }
     }
 }
