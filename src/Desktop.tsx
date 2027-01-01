@@ -200,6 +200,8 @@ export default function Desktop() {
         forget();
       }
       setUnread(String(err instanceof Error ? err.message : err || "无法读取车辆"));
+      // 连内容也读不到时，只写这一句，恢复后它自己会消失
+      setFailed("");
       missed.current = true;
     }
   }, [look]);
@@ -214,8 +216,7 @@ export default function Desktop() {
     setFailed("");
     try { await refreshAction.run(); }
     catch (err) { setFailed(err instanceof Error ? err.message : "同步失败"); }
-    // 连内容也读不到时，只写那一句，恢复后它自己会消失
-    finally { await load(); if (missed.current) setFailed(""); setBusy(false); }
+    finally { await load(); setBusy(false); }
   }, [load, refreshAction, canRefresh]);
   useEffect(() => {
     void load();

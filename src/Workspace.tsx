@@ -143,8 +143,6 @@ export function Workspace({ section, navigate, revision, syncPanel, onPanel, onL
   useEffect(() => { void fetchBrand().then(setBrand); }, []);
   const panel: SyncPanelId = section !== "sync" ? null : may("admin") ? syncPanel ?? "vehicle" : "look";
   const request = useRef(0);
-  /** 上次没有读到 */
-  const missed = useRef(false);
   const load = useCallback(async () => {
     const id = ++request.current;
     try {
@@ -152,11 +150,11 @@ export function Workspace({ section, navigate, revision, syncPanel, onPanel, onL
       if (request.current !== id) return;
       setData(prev => next.maintenance ? next : { ...next, maintenance: prev?.maintenance ?? null });
       setUnread("");
-      missed.current = false;
     } catch (err) {
       if (request.current !== id) return;
       setUnread(err instanceof Error ? err.message : "本地数据读取失败");
-      missed.current = true;
+      // 连内容也读不到时，只写这一句，恢复后它自己会消失
+      setFailed("");
     }
   }, [section]);
 
@@ -207,9 +205,7 @@ export function Workspace({ section, navigate, revision, syncPanel, onPanel, onL
     } catch (err) {
       setFailed(err instanceof Error ? err.message : "同步失败，请查看运行日志");
     } finally {
-      // 连内容也读不到时，只写那一句，恢复后它自己会消失
       await load();
-      if (missed.current) setFailed("");
       if (workspaceKey) parent.postMessage("refresh-state", location.origin);
       setBusy(null);
     }
