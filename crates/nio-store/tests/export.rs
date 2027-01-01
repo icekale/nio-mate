@@ -399,3 +399,50 @@ fn sums_have_what_the_page_shows_and_all_cars_together() {
     assert_eq!(day, [some(40.0), none()]);
     std::fs::remove_dir_all(dir).unwrap();
 }
+
+#[test]
+fn a_car_that_charges_has_not_left() {
+    let dir = std::env::temp_dir().join(format!("nio-export-plug-{}", std::process::id()));
+    std::fs::create_dir_all(&dir).unwrap();
+    let store = Store::open_file(&dir.join("nio-mate.db")).unwrap();
+    let hour = |hour: i64| AT + hour * DAY / 24;
+    let seen = |at: i64, state: i32, soc: i32, lat: f64| {
+        let position = serde_json::json!({
+            "profile": "p", "vehicleId": "v", "ts": hour(at), "lat": lat, "lng": 121.5, "soc": soc,
+            "mileage": 1000 + at, "vehicleState": state.min(2), "chargeState": i32::from(state == 3),
+        });
+        let position = serde_json::from_value(position).unwrap();
+        store.record_vehicle_log(&position).unwrap();
+    };
+    let stays = || {
+        let table = store.export_table("p", "v", STAYS, hour(40), None);
+        let table = table.unwrap().unwrap();
+        let of = |name| column(&table, name);
+        let (from, to) = (of("开始时间"), of("结束时间"));
+        let (low, high) = (of("起始电量（%）"), of("结束电量（%）"));
+        let rows = from.into_iter().zip(to).zip(low.into_iter().zip(high));
+        rows.map(|((from, to), (low, high))| [from, to, low, high])
+            .collect::<Vec<_>>()
+    };
+    let (at, soc) = (|at| Cell::Time(hour(at)), |soc: f64| Cell::Number(soc));
+    // Parked, then plugged in: it still stands there.
+    seen(0, 2, 40, 31.2);
+    seen(2, 2, 39, 31.2);
+    seen(3, 3, 41, 31.2);
+    assert_eq!(stays(), [[at(0), Cell::Empty, soc(40.0), soc(41.0)]]);
+    // Charged and still there, then off. At the next place it is plugged in at once.
+    seen(5, 2, 80, 31.2);
+    seen(8, 1, 79, 31.2);
+    seen(9, 3, 70, 31.4);
+    let first = [at(0), at(8), soc(40.0), soc(80.0)];
+    assert_eq!(
+        stays(),
+        [first.clone(), [at(9), Cell::Empty, soc(70.0), soc(70.0)]]
+    );
+    // Seen somewhere else without the drive: another stay.
+    seen(20, 2, 50, 31.6);
+    let second = [at(9), at(20), soc(70.0), soc(70.0)];
+    let third = [at(20), Cell::Empty, soc(50.0), soc(50.0)];
+    assert_eq!(stays(), [first, second, third]);
+    std::fs::remove_dir_all(dir).unwrap();
+}

@@ -3,11 +3,11 @@
 
 use std::collections::{BTreeMap, BTreeSet};
 
-use nio_core::parking::ParkingRule;
+use nio_core::parking::{ParkingRule, MOVED_METERS};
 use nio_core::tariff::{Tariff, TariffDays};
 use nio_core::{
-    local_day_key, round2, shift_month, CostSource, EnergyKind, SessionSource, VehicleLogPosition,
-    SHANGHAI_OFFSET_MS,
+    haversine_meters, local_day_key, round2, shift_month, CostSource, EnergyKind, SessionSource,
+    VehicleLogPosition, SHANGHAI_OFFSET_MS,
 };
 use serde_json::Value;
 
@@ -17,6 +17,7 @@ use crate::fixed_costs::{BillKind, CostKind, CostPer};
 use crate::fuel_prices::{petrol_car, PetrolCar};
 use crate::monthly_report::month_days;
 use crate::orders::order_no_text;
+use crate::states::StateDetail;
 use crate::statistics::{EnergyBill, VehicleStatistics};
 use crate::{DrivePositionSample, EnergyListQuery, Result, Store};
 
@@ -1255,7 +1256,7 @@ impl Store {
         }
         let until = own.first().map_or(i64::MAX, |first| first.state.start_at);
         let mut stays = self.earlier_parked(profile, vehicle, until)?;
-        stays.extend(own.into_iter().filter(|stay| stay.state.state == "parked"));
+        stays.extend(joined_stays(own));
         let rows = stays.into_iter().map(|stay| {
             [
                 Cell::Time(stay.state.start_at),
@@ -1381,6 +1382,36 @@ impl Store {
         }
         Ok(())
     }
+}
+
+/// A car that is charging stands still as well: what follows without a drive is one stay, as long as
+/// the place is the same.
+fn joined_stays(states: Vec<StateDetail>) -> Vec<StateDetail> {
+    let mut stays: Vec<StateDetail> = Vec::new();
+    let mut standing = false;
+    for next in states {
+        if !["parked", "charging"].contains(&next.state.state.as_str()) {
+            standing = false;
+            continue;
+        }
+        let last = stays.last_mut().filter(|last| {
+            let places = (last.lat.zip(last.lng), next.lat.zip(next.lng));
+            let apart = match places {
+                (Some(a), Some(b)) => haversine_meters(a.0, a.1, b.0, b.1),
+                _ => 0.0,
+            };
+            standing && apart <= MOVED_METERS
+        });
+        match last {
+            Some(last) => {
+                last.state.end_at = next.state.end_at;
+                last.end_soc = next.end_soc.or(last.end_soc);
+            }
+            None => stays.push(next),
+        }
+        standing = true;
+    }
+    stays
 }
 
 struct LabelledParts {
