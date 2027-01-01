@@ -60,7 +60,7 @@
     <string name="tailnet_disable_note">This phone signs out of Tailscale. Its device entry has to be deleted in the Tailscale admin console.</string>
     <string name="licenses">Open source licences</string>
     <string name="tailnet_unsupported">Android System WebView on this phone is too old. Please update it first. You can also use the Tailscale app or an HTTPS address.</string>
-    <string name="guide_url">https://github.com/icekale/nio-mate/blob/main/README.en.md#docker</string>
+    <string name="guide_url">https://niomate.net/en/install.html#nas</string>
     <string name="no_browser">There is no app that can open web pages</string>
     <string name="old_server">To save files, update NIO Mate on the server first</string>
     <string name="save_failed">Couldn\'t save. Check the free space on the phone</string>

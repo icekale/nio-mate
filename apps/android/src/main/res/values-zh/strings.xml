@@ -59,7 +59,7 @@
     <string name="tailnet_disable_note">这台手机会从 Tailscale 退出登录，设备记录要在 Tailscale 后台删除。</string>
     <string name="licenses">开源许可</string>
     <string name="tailnet_unsupported">这台手机的 Android System WebView 太旧，请先更新它。可以改用 Tailscale 应用或 HTTPS 地址。</string>
-    <string name="guide_url">https://github.com/icekale/nio-mate#docker-多车看板</string>
+    <string name="guide_url">https://niomate.net/install.html#nas</string>
     <string name="no_browser">没有可以打开网页的应用</string>
     <string name="old_server">保存文件需要先更新服务器上的 NIO Mate</string>
     <string name="save_failed">保存失败，请检查手机的剩余空间</string>
