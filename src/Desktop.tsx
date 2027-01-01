@@ -152,6 +152,8 @@ export default function Desktop() {
   }, []);
   // Swap the account and its sample together so a vehicle switch never shows an empty page.
   const load = useCallback(async (selection?: AccountStatus) => {
+    /** 换了车，它的数据还没有读到：上一辆的不能留着 */
+    const forget = () => { setData(null); setMeta(null); setOrderMeta(null); };
     const id = ++request.current;
     let next = selection;
     try {
@@ -160,6 +162,7 @@ export default function Desktop() {
       if (shownCompanion()) {
         if (next.companions?.some(car => car.key === shownCompanion() && !car.hidden)) {
           keepLevel(next.access?.level);
+          if (keyOf(next) !== shown.current) forget();
           setAccount(next);
           return;
         }
@@ -184,8 +187,7 @@ export default function Desktop() {
       if (next && keyOf(next) !== shown.current) {
         keepLevel(next.access?.level);
         setAccount(next);
-        setData(null);
-        setMeta(null);
+        forget();
       }
       unreachable.current = String(err instanceof Error ? err.message : err || "无法读取车辆");
       setError(unreachable.current);
