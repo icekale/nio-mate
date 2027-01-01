@@ -374,7 +374,7 @@ impl Store {
             }
             check.unsettled += i64::from(crate::swap_payments::at_full_price(&order, &payments));
         }
-        for order in self.charge_orders(profile, vehicle_id)? {
+        for order in self.charge_orders(vehicle_id)? {
             check.charges += 1;
             check.charges_paid += order.cost.unwrap_or(0.0);
         }

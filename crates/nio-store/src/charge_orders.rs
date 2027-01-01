@@ -1,10 +1,12 @@
 //! Charges at public chargers that were paid through an order. The order says when, where and how
 //! much, but not how many kWh; that comes from the car, when this app or NIO's trips saw it.
 
+use std::collections::BTreeSet;
+
 use rusqlite::params;
 use serde_json::Value;
 
-use crate::energy::{epoch_ms, js_string, order_vehicle, parse_order_cost, safe_order_location};
+use crate::energy::{epoch_ms, js_string, parse_order_cost, safe_order_location};
 use crate::orders::order_no_text;
 use crate::swap_payments::marked_free;
 use crate::{Result, Store};
@@ -69,15 +71,18 @@ fn gap(at: i64, start: i64, end: i64) -> i64 {
 }
 
 impl Store {
-    /// The paid charges this car was named for, oldest first, whichever account paid.
-    pub(crate) fn charge_orders(&self, profile: &str, vehicle: &str) -> Result<Vec<ChargeOrder>> {
-        let orders = self.orders_for_car(profile, vehicle)?;
-        let own = orders
-            .iter()
-            .filter(|order| order_vehicle(order, "") == Some(vehicle));
-        let mut orders: Vec<_> = own.filter_map(charge_order).collect();
+    /// The paid charges this car was named for, oldest first, whichever account paid. This is asked
+    /// for with every statistic, so the database picks them out of all orders.
+    pub(crate) fn charge_orders(&self, vehicle: &str) -> Result<Vec<ChargeOrder>> {
+        let orders = self.load_orders(
+            "SELECT json FROM orders WHERE json_valid(json) AND json ->> '$.orderType' = ?1
+               AND TRIM(json ->> '$.vehicleId') = ?2 ORDER BY created_at",
+            &[&ORDER_TYPE, &vehicle],
+        )?;
+        let mut orders: Vec<_> = orders.iter().filter_map(charge_order).collect();
         orders.sort_by_key(|order| order.at);
-        orders.dedup_by(|a, b| a.number == b.number);
+        let mut known = BTreeSet::new();
+        orders.retain(|order| known.insert(order.number.clone()));
         Ok(orders)
     }
 
@@ -87,7 +92,7 @@ impl Store {
         profile: &str,
         vehicle: &str,
     ) -> Result<Vec<ChargeOrder>> {
-        let mut orders = self.charge_orders(profile, vehicle)?;
+        let mut orders = self.charge_orders(vehicle)?;
         if orders.is_empty() {
             return Ok(orders);
         }
@@ -114,7 +119,7 @@ impl Store {
         vehicle: &str,
         now: i64,
     ) -> Result<bool> {
-        let orders = self.charge_orders(profile, vehicle)?;
+        let orders = self.charge_orders(vehicle)?;
         let scope = params![profile, vehicle];
         let mut stmt = self.conn.prepare(
             "SELECT id, start_at, COALESCE(end_at, start_at), order_no, order_cost, station_name
