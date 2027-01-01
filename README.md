@@ -332,6 +332,7 @@ npm run dev
 
 ### 未发布
 
+- **MQTT 和 Home Assistant 合成一页**：「设置 → 同步与设置」里只留「Home Assistant」，上面是直接接入，下面是通过 MQTT 接入，不用再在两页之间跳。两种都开着时会提醒，因为每辆车会在 Home Assistant 里出现两次。以前填好的 MQTT 设置和密钥照常使用。
 - **iPhone 添加到主屏幕后全屏打开**：用 Safari 把看板添加到主屏幕，从图标打开时像应用一样没有地址栏。以前较早的 iOS 只会在 Safari 里打开。步骤见 [iPhone 添加到主屏幕](#iphone-添加到主屏幕)。
 
 ### v2.16.0

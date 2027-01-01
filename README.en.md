@@ -262,7 +262,7 @@ Records, routes, configuration and sign-in details are all stored on your own de
 | NIO Mate website, GitHub | Checks for a new version once a day. The Android app downloads its updates from there | No vehicle or account information. You can turn this off under "Notifications" |
 | Telegram, webhook, MQTT | Pushes notifications and the monthly report, and connects to Home Assistant. Only active once you fill them in | The content of the notification. The monthly report only contains car names and numbers. MQTT includes the position of the car |
 
-With "AI access" turned on, an AI app that has the key reads your records and sends what it reads to the company that runs it, including the time and distance of every trip and what you paid. Places need a {{SECRET_nf42rzma}}. This is off by default, and NIO Mate itself does not connect to any AI service.
+With "AI access" turned on, an AI app that has the key reads your records and sends what it reads to the company that runs it, including the time and distance of every trip and what you paid. Places need a separate permission. This is off by default, and NIO Mate itself does not connect to any AI service.
 
 With Home Assistant access turned on, the Home Assistant that has the key reads the status of your cars, including their position unless you turn that off. This is off by default.
 
@@ -335,6 +335,7 @@ The development server forwards `/api` and `/data` to `http://localhost:17861`. 
 
 ### Unreleased
 
+- **MQTT and Home Assistant on one page**: Settings → Sync & settings now only has "Home Assistant", with the direct connection at the top and MQTT below, so you no longer jump between two pages. It warns you when both are on, because every car would then show up twice in Home Assistant. Your MQTT settings and key keep working.
 - **Opens full screen from the iPhone Home Screen**: add the dashboard to the Home Screen in Safari, and it opens from the icon like an app, without the address bar. Before, older versions of iOS only opened it in Safari. For the steps, see [iPhone: add to Home Screen](#iphone-add-to-home-screen).
 
 ### v2.16.0
