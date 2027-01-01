@@ -1,0 +1,22 @@
+import assert from "node:assert/strict";
+import test from "node:test";
+import { calendarSpan, keepStatsView, readStatsView } from "./stats-view";
+
+test("用车日历总是十二个整月，年初打开也不是空的", () => {
+  assert.deepEqual(calendarSpan(null, "2027-01-01", null), { first: "2026-02-01", last: "2027-01-31" });
+  assert.deepEqual(calendarSpan("2025", "2027-01-01", "2025-06"), { first: "2025-01-01", last: "2025-12-31" });
+  assert.deepEqual(calendarSpan(null, "2027-01-01", "2026-10"), { first: "2026-02-01", last: "2027-01-31" });
+  // 往前翻到一年以前
+  assert.deepEqual(calendarSpan(null, "2027-01-01", "2026-01"), { first: "2026-01-01", last: "2026-12-31" });
+});
+
+test("切到别的页面再回来时还是上次选的，第一次看近 12 个月", () => {
+  const kept = new Map<string, string>();
+  Object.defineProperty(globalThis, "sessionStorage", { configurable: true, value: { getItem: (key: string) => kept.get(key) ?? null, setItem: (key: string, value: string) => kept.set(key, value) } });
+  const first = readStatsView();
+  assert.deepEqual(first, { chosen: "12", month: null, combined: false, dates: null });
+  keepStatsView({ ...first, chosen: "2026", month: "2026-10" });
+  assert.deepEqual(readStatsView(), { chosen: "2026", month: "2026-10", combined: false, dates: null });
+  kept.set("nio-stats-view", "{");
+  assert.deepEqual(readStatsView(), first);
+});

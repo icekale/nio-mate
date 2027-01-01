@@ -15,7 +15,7 @@ import {
   saveInApp,
   socText,
   type ApiFetch,
-  axisOf, axisTicks, consumption, dayTitle, distanceKm, driveAxis, driveEnds, energyTotals, shortAddress, driveInsights, driveSpeeds, fitView, matchesDrive, nearestIndex, recentDates, routeColors, sessionRows, speedBands, speedShares, toCsv, toGpx, toWorld, updateChanges, type DriveLike, type TripEnergy } from "../apps/web/modules/core.js";
+  axisOf, axisTicks, consumption, dayTitle, distanceKm, driveAxis, driveEnds, energyTotals, shortAddress, driveInsights, driveSpeeds, fitView, matchesDrive, nearestIndex, recentDates, routeColors, sessionRows, askDriveDates, takeDriveDates, speedBands, speedShares, toCsv, toGpx, toWorld, updateChanges, type DriveLike, type TripEnergy } from "../apps/web/modules/core.js";
 
 /* ---------- (a) resolveRoute ---------- */
 
@@ -738,4 +738,15 @@ test("补能记录导出：每行和列名对得上，不知道费用的留空�
   assert.deepEqual(table.map(row => row["电量依据"]), ["蔚来行程记录", "蔚来行程记录", "SOC 差值估算", "", "蔚来换电订单"]);
   assert.equal(table[2]["来源"], "合并记录");
   assert.deepEqual(table.map(row => row["充入电量（kWh）"]), [45, 45, 45, null, -1.3]);
+});
+
+test("从统计打开某个月的行程时只筛选一次，以后再打开不受影响", () => {
+  const kept = new Map<string, string>();
+  Object.defineProperty(globalThis, "sessionStorage", { configurable: true, value: {
+    getItem: (key: string) => kept.get(key) ?? null, setItem: (key: string, value: string) => kept.set(key, value), removeItem: (key: string) => kept.delete(key),
+  } });
+  assert.deepEqual(takeDriveDates(), {});
+  askDriveDates("2026-10-01", "2026-10-31");
+  assert.deepEqual(takeDriveDates(), { range: "custom", from: "2026-10-01", to: "2026-10-31" });
+  assert.deepEqual(takeDriveDates(), {});
 });

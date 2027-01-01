@@ -22,6 +22,7 @@ import {
   noteBlocks,
   pageHeader,
   recentDates,
+  takeDriveDates,
   renderDetailsPage,
   renderLegacyFallback,
   resolveRoute,
@@ -1339,7 +1340,7 @@ function saveGpx(trips) {
 }
 
 async function renderDrivesPage(ctx, reset) {
-  if (reset) Object.assign(drivesUi, { selectedId: null, chosen: null, open: false, more: false, ...noDriveFilters() });
+  if (reset) Object.assign(drivesUi, { selectedId: null, chosen: null, open: false, more: false, ...noDriveFilters(), ...takeDriveDates() });
   const noticeEl = noticeBox();
 
   let drives = [];

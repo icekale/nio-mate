@@ -43,7 +43,7 @@ test("statistics cover every year or the twelve months of one year", () => {
 
 test("自选日期按长短分格，当天的停车费和综合电耗算得进来，按月付的停车费算不进来", () => {
   const some = {
-    months: [month("2026-02", { parkingCost: 15 }), month("2026-03", { parkingCost: 300 })], bills: [], maintenance: [],
+    months: [month("2026-02", { parkingCost: 15, usedKwh: 9, usedKm: 40 }), month("2026-03", { parkingCost: 300, usedKwh: 6, usedKm: 40 })], bills: [], maintenance: [],
     days: [dayRow("2026-02-20", { parkingCost: 15, usedKwh: 9, usedKm: 40 }), dayRow("2026-03-02", { usedKwh: 6, usedKm: 40 })],
   };
   const shape = (first: string, last: string) => { const { by, buckets } = periodStatistics(some, { first, last }); return [by, buckets.length, buckets[0].label, buckets.at(-1)!.label]; };
@@ -55,6 +55,19 @@ test("自选日期按长短分格，当天的停车费和综合电耗算得进�
   assert.deepEqual(buckets.map(row => [row.parkingCost, row.usedKm]), [[0, 0], [15, 40], [0, 0]]);
   assert.deepEqual([total.parkingCost, total.usedKwh, costReview(some, { first: "2026-01-01", last: "2026-03-01" }, "2026-03-05").total], [15, 9, 15]);
   assert.deepEqual([monthlyParking(some, { first: "2026-02-01", last: "2026-02-28" }), monthlyParking(some, { first: "2026-02-01", last: "2026-03-01" })], [false, true]);
+});
+
+test("整月的若干天和选月份、年份时是同一个数，按月付的停车费也算", () => {
+  const some = {
+    months: [month("2026-02", { parkingCost: 15, odometerStartKm: 100, odometerEndKm: 300 }), month("2026-03", { parkingCost: 300, odometerStartKm: 300, odometerEndKm: 340 })],
+    bills: [], maintenance: [], days: [dayRow("2026-02-20", { parkingCost: 15 })],
+  };
+  const today = "2026-03-10", spring = { first: "2026-02-01", last: today };
+  const { buckets, total } = periodStatistics(some, spring, today);
+  assert.deepEqual([buckets.map(row => row.parkingCost), total.parkingCost, costReview(some, spring, today).total], [[15, 300], 315, 315]);
+  assert.deepEqual([odometerGrowth([some], spring, today), odometerGrowth([some], { first: "2026-02-10", last: today }, today)], [240, null]);
+  // 从月中开始的仍只算那几天
+  assert.equal(periodStatistics(some, { first: "2026-02-10", last: today }, today).total.parkingCost, 15);
 });
 
 test("近几天的统计每天一格，只算这几天的记录，停车费不混进来", () => {

@@ -73,7 +73,7 @@ export type Period = string | Span | null;
 
 export const shiftDay = (day: string, by: number) => new Date(Date.parse(`${day}T00:00:00Z`) + by * 86_400_000).toISOString().slice(0, 10);
 
-const monthEnd = (month: string) => new Date(Date.UTC(Number(month.slice(0, 4)), Number(month.slice(5)), 0)).toISOString().slice(0, 10);
+export const monthEnd = (month: string) => new Date(Date.UTC(Number(month.slice(0, 4)), Number(month.slice(5)), 0)).toISOString().slice(0, 10);
 
 export const inPeriod = (day: string, period: Period) => period === null
   || (typeof period === "string" ? day.startsWith(period) : day >= period.first && day <= period.last);
@@ -174,6 +174,9 @@ export interface VehicleEntry {
 /** 计入合计的车；正在看的那辆总是算 */
 export const countedVehicles = <T extends { selected?: boolean; leftOut?: boolean }>(vehicles: T[]) => vehicles.filter(car => car.selected || !car.leftOut);
 
+/** 从月初到月底的一个月或几个月；正在过的这个月到今天为止，也算整月 */
+export const wholeMonths = ({ first, last }: Span, today: string) => first.endsWith("-01") && (last === monthEnd(last.slice(0, 7)) || last === today);
+
 /** 一段时间里没有费用记录的充电次数；旧版服务器不列出推算的充电，那些也没有费用 */
 export function unpricedCharges(stats: VehicleStatistics, period: Period): number {
   const charges = stats.bills.filter(bill => bill.kind === "charge" && inPeriod(bill.day, period));
@@ -253,10 +256,10 @@ export function combineStatistics(all: VehicleStatistics[]): VehicleStatistics {
   };
 }
 
-/** 各车里程表增长之和；都没有读数时为 null */
-export function odometerGrowth(all: VehicleStatistics[], prefix: string): number | null {
+/** 各车里程表增长之和；都没有读数，或不是整月时为 null */
+export function odometerGrowth(all: VehicleStatistics[], period: string | Span, today = ""): number | null {
   const growth = all.flatMap(stats => {
-    const { odometerStartKm, odometerEndKm } = periodTotal(stats, prefix);
+    const { odometerStartKm, odometerEndKm } = periodTotal(stats, period, today);
     return odometerStartKm === null || odometerEndKm === null ? [] : odometerEndKm - odometerStartKm;
   });
   return growth.length ? growth.reduce((sum, km) => sum + km, 0) : null;
@@ -309,9 +312,10 @@ export function monthlyParking(stats: VehicleStatistics, span: Span): boolean {
     && row.parkingCost - stats.days.reduce((sum, day) => sum + (day.day.startsWith(row.month) ? day.parkingCost ?? 0 : 0), 0) > 0.01);
 }
 
-/** 里程表和按月付的停车费只按月统计，连续若干天的合计里没有 */
-export function periodTotal(stats: VehicleStatistics, period: string | Span): MonthStatistics {
+/** 里程表和按月付的停车费只按月统计，连续若干天的合计里没有。整月的若干天照按月的算，和选年份时是同一个数，要给出 `today` */
+export function periodTotal(stats: VehicleStatistics, period: string | Span, today = ""): MonthStatistics {
   if (typeof period === "string") return merge(period, stats.months.filter(row => row.month.startsWith(period)));
+  if (wholeMonths(period, today)) return merge(period.first, stats.months.filter(row => row.month >= period.first.slice(0, 7) && row.month <= period.last.slice(0, 7)));
   const bills = stats.bills.filter(bill => inPeriod(bill.day, period));
   const cost = (kind: EnergyBill["kind"]) => bills.reduce((sum, bill) => sum + (bill.kind === kind ? bill.cost ?? 0 : 0), 0);
   const days = stats.days.filter(row => inPeriod(row.day, period))
@@ -392,8 +396,8 @@ export function periodStatistics(stats: VehicleStatistics, year: Period, today =
   const fixed = (first: string, last: string) => today ? fixedTotal(stats.fixedCosts?.costs ?? [], first, last < today ? last : today) : 0;
   if (year && typeof year !== "string") {
     const { by, spans } = spanBuckets(year);
-    const buckets = spans.map(({ label, tick, ...span }) => ({ ...periodTotal(stats, span), fixedCost: fixed(span.first, span.last), label, tick, period: span }));
-    return { buckets, by, total: periodTotal(stats, year) };
+    const buckets = spans.map(({ label, tick, ...span }) => ({ ...periodTotal(stats, span, today), fixedCost: fixed(span.first, span.last), label, tick, period: span }));
+    return { buckets, by, total: periodTotal(stats, year, today) };
   }
   const rows = stats.months.filter(row => !year || row.month.startsWith(year));
   const bucket = (prefix: string) => ({

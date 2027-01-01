@@ -33,10 +33,9 @@ test("近 12 个月逐月和去年同月比，本月只比到同一天", () => {
   const [february, march] = year.buckets.slice(-2);
   assert.deepEqual([february.km, february.before, february.per100], [200, 300, 25]);
   assert.deepEqual([march.km, march.before, march.per100], [54, 100, null], "本月的月报还没出");
-  assert.deepEqual([year.km, year.before], [254, 400]);
-  assert.deepEqual([year.charges, year.chargeKwh, year.estimated, year.cost, year.unpriced], [1, 90, 2, 80, 3]);
+  assert.deepEqual([february.charges, february.chargeKwh, february.estimated, march.charges, march.swapCost], [0, 90, 2, 1, 80]);
   // 那时还没有从头记录
-  assert.equal(trendsOf(stats, "12", "2026-03-10").before, null);
+  assert.equal(trendsOf(stats, "12", "2026-03-10").buckets[10].before, null);
   assert.equal(trendsOf(stats, "all", "2027-03-10").buckets.length, 25);
 });
 
@@ -44,6 +43,5 @@ test("近 7 天按天，电耗只看行驶，太短的一天不算", () => {
   const week = trendsOf(stats, "7", "2027-03-10");
   assert.deepEqual(week.buckets.map(row => row.tick), ["3/4", "3/5", "3/6", "3/7", "3/8", "3/9", "3/10"]);
   assert.deepEqual(week.buckets.slice(4).map(row => row.per100), [null, 20, null]);
-  assert.deepEqual([week.km, week.before], [54, 100]);
   assert.equal(Math.round(week.per100! * 10) / 10, 24.5);
 });

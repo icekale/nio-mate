@@ -1,4 +1,4 @@
-import { inPeriod, type Period, type Span, type VehicleStatistics } from "./statistics";
+import { inPeriod, wholeMonths, type Period, type Span, type VehicleStatistics } from "./statistics";
 
 /** 蔚来统计的辅助驾驶用量，里程为公里 */
 export interface AssistedUse {
@@ -49,32 +49,36 @@ export interface AssistedSummary {
   share: number | null;
   hours: number;
   days: number;
-  /** 蔚来只按月给出次数和高速、城区，若干天时为 null */
+  /** 蔚来只按月给出次数和高速、城区，不是整月的若干天时为 null */
   counts: AssistedUse | null;
+  /** 每一格是不是也分得出高速和城区 */
+  split: boolean;
   /** 与 `keys` 一一对应 */
   rows: AssistedUse[];
 }
 
 /** `keys` 是图上的每一格：年份、月份，或若干天的起止日期。没有车读到过、或从来没有用过时为 null */
-export function assistedSummary(all: VehicleStatistics[], period: Period, keys: Array<string | Span>): AssistedSummary | null {
+export function assistedSummary(all: VehicleStatistics[], period: Period, keys: Array<string | Span>, today = ""): AssistedSummary | null {
   const cars = all.flatMap(stats => stats.assistedDriving ? [{ stats, use: stats.assistedDriving }] : []);
   if (!cars.some(({ use }) => use.total.km > 0 || use.total.parkings > 0)) return null;
   const days = cars.flatMap(({ use }) => Object.entries(use.days).map(([day, [km, seconds]]) => ({ day, km, seconds })));
   const shown = days.filter(row => inPeriod(row.day, period));
   const months = cars.flatMap(({ use }) => Object.entries(use.months));
-  const span = period !== null && typeof period !== "string";
-  const counts = span ? null : period === null ? add(cars.map(({ use }) => use.total)) : add(months.filter(([month]) => month.startsWith(period)).map(([, use]) => use));
+  const whole = (key: Period) => key === null || typeof key === "string" || wholeMonths(key, today);
+  const split = whole(period) && keys.every(whole);
+  const within = (key: string | Span) => add(months.filter(([month]) => typeof key === "string" ? month.startsWith(key)
+    : month >= key.first.slice(0, 7) && month <= key.last.slice(0, 7)).map(([, use]) => use));
+  const counts = !whole(period) ? null : period === null ? add(cars.map(({ use }) => use.total)) : within(period);
   const km = counts?.km ?? shown.reduce((sum, row) => sum + row.km, 0);
   const driven = counts?.drivenKm
     ?? cars.reduce((sum, { stats }) => sum + stats.days.reduce((part, row) => part + (inPeriod(row.day, period) ? row.driveDistanceKm : 0), 0), 0);
   return {
-    km, counts,
+    km, counts, split,
     share: driven > 0 ? Math.min(1, km / driven) : null,
     hours: shown.reduce((sum, row) => sum + row.seconds, 0) / 3600,
     days: new Set(shown.map(row => row.day)).size,
-    rows: keys.map(key => typeof key !== "string"
-      ? { ...EMPTY, km: days.reduce((sum, row) => sum + (inPeriod(row.day, key) ? row.km : 0), 0) }
-      : add(months.filter(([month]) => month.startsWith(key)).map(([, use]) => use))),
+    rows: keys.map(key => typeof key === "string" || split ? within(key)
+      : { ...EMPTY, km: days.reduce((sum, row) => sum + (inPeriod(row.day, key) ? row.km : 0), 0) }),
   };
 }
 

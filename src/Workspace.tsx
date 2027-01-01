@@ -268,7 +268,7 @@ export function Workspace({ section, navigate, revision, syncPanel, onPanel, onL
     {section === "trips" && data && <Tracks stamp={data} />}
     {section === "trips" && data && <Trips history={data.history ?? []} journeys={data.journeys} current={current} />}
     {section === "timeline" && data?.timeline && <RecordTimeline {...data.timeline} />}
-    {section === "stats" && data?.stats && <Statistics vehicles={data.stats} began={data.began} reload={load} />}
+    {section === "stats" && data?.stats && <Statistics vehicles={data.stats} began={data.began} reload={load} onDrives={() => navigate("drives")} />}
     {section === "journeys" && data && <Journeys stamp={data} />}
     {section === "achievements" && data && <Achievements stamp={data} />}
     {section === "places" && data && <Places stamp={data} />}

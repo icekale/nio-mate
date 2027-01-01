@@ -1,13 +1,12 @@
 import { t } from "../../apps/web/i18n.js";
 import { modelCode } from "./car-model";
+import { daysIn, MIN_COST_DAYS, spanYearBefore } from "./compare-year";
 import { fixedStart, fixedTotal, KIND_NAMES, type FixedCost } from "./fixed-costs";
-import { inPeriod, pricedSince, shiftDay, unpricedCharges, type EnergyBill, type Period, type VehicleEntry, type VehicleStatistics } from "./statistics";
+import { inPeriod, pricedSince, shiftDay, unpricedCharges, wholeMonths, type EnergyBill, type Period, type VehicleEntry, type VehicleStatistics } from "./statistics";
 import { shanghaiToday } from "./usage";
 
-const DAY = 86_400_000;
 /** 里程太短时一两次补能就会左右结果 */
 const MIN_KM = 500;
-const daysBetween = (first: string, last: string) => (Date.parse(last) - Date.parse(first)) / DAY + 1;
 const sum = (bills: EnergyBill[]) => bills.reduce((total, bill) => total + (bill.cost ?? 0), 0);
 
 export interface CostReview {
@@ -26,7 +25,7 @@ export interface CostReview {
   /** `perHundredKm` 从哪天的行程算起 */
   drivenFrom: string | null;
   highest: EnergyBill | null;
-  /** 与等长的上一期相比；任一期不完整时为 null */
+  /** 补能费用与去年同一段相比；任一段不完整或只有几天时为 null */
   change: { since: string; difference: number; percent: number } | null;
 }
 
@@ -121,9 +120,8 @@ export function fuelSavings(all: Array<Omit<VehicleEntry, "selected">>, period: 
   };
 }
 
-/** 一年（`2026`）、连续若干天或全部时间（null）的支出，固定支出按天分摊到今天；若干天的支出里没有按月付的停车费 */
+/** 一年（`2026`）、连续若干天或全部时间（null）的支出，固定支出按天分摊到今天；不是整月的若干天里没有按月付的停车费 */
 export function costReview(stats: VehicleStatistics, period: Period, today = shanghaiToday()): CostReview {
-  const year = typeof period === "string" ? period : null;
   const span = typeof period === "string" ? { first: `${period}-01-01`, last: `${period}-12-31` } : period;
   const between = (first: string, last: string) => stats.bills.filter(bill => inPeriod(bill.day, { first, last }));
   const start = stats.bills[0]?.day ?? today;
@@ -131,9 +129,9 @@ export function costReview(stats: VehicleStatistics, period: Period, today = sha
   const last = span && span.last < today ? span.last : today;
   const bills = between(first, last);
   const known = bills.filter(bill => bill.cost !== null);
-  const parking = period && typeof period !== "string"
+  const parking = period && typeof period !== "string" && !wholeMonths(period, today)
     ? stats.days.filter(row => inPeriod(row.day, period)).reduce((total, row) => total + (row.parkingCost ?? 0), 0)
-    : stats.months.filter(row => inPeriod(row.month, period)).reduce((total, row) => total + row.parkingCost, 0);
+    : stats.months.filter(row => !span || row.month >= span.first.slice(0, 7) && row.month <= span.last.slice(0, 7)).reduce((total, row) => total + row.parkingCost, 0);
   const visits = stats.maintenance.filter(visit => inPeriod(visit.day, period));
   const priced = visits.filter(visit => visit.cost !== null);
   const service = priced.reduce((total, visit) => total + visit.cost!, 0);
@@ -153,7 +151,7 @@ export function costReview(stats: VehicleStatistics, period: Period, today = sha
   const total = known.length || priced.length || parking || fixedCost ? sum(known) + service + parking + fixedCost : null;
   // 维保和固定支出可能早于第一次补能，平均每月从最早的一笔支出算起；没花钱的维保不算支出
   const earliest = [...priced.filter(visit => visit.cost! > 0).map(visit => visit.day), fixedStart(entered, from, to) ?? first].reduce((a, b) => a < b ? a : b, first);
-  const days = daysBetween(earliest, last);
+  const days = daysIn({ first: earliest, last });
 
   // 有费用不知道时会偏低，所以从那之后算起
   const unknown = bills.filter(bill => bill.cost === null).at(-1);
@@ -161,15 +159,16 @@ export function costReview(stats: VehicleStatistics, period: Period, today = sha
   const measurable = km >= MIN_KM && !missing && meanwhile.length > 0;
 
   let change: CostReview["change"] = null;
-  if (year) {
-    const before = String(Number(year) - 1);
-    const previous = between(`${before}-01-01`, before + last.slice(4));
+  if (span && daysIn({ first: span.first, last }) >= MIN_COST_DAYS) {
+    const then = spanYearBefore({ first: span.first, last });
+    const previous = between(then.first, then.last);
     const charged = [...bills, ...previous].some(bill => bill.kind === "charge")
-      || stats.months.some(row => row.chargeEstimatedCount && [year, before].includes(row.month.slice(0, 4)));
-    // 上一年一月之后才知道每次充电，或有费用缺失时，两期不能直接比较
-    if ((charged ? pricedSince(stats) ?? start : start) <= `${before}-01-31` && sum(previous) > 0 && ![...bills, ...previous].some(bill => bill.cost === null)) {
+      || stats.months.some(row => row.chargeEstimatedCount && [then, span].some(part => row.month >= part.first.slice(0, 7) && row.month <= part.last.slice(0, 7)));
+    // 那时还不知道每次充电，或有费用缺失时，两段不能直接比较；看一年时差不到一个月的影响不大
+    const late = shiftDay(then.first, typeof period === "string" || daysIn(then) > 300 ? 30 : 1);
+    if ((charged ? pricedSince(stats) ?? start : start) <= late && sum(previous) > 0 && ![...bills, ...previous].some(bill => bill.cost === null)) {
       const difference = sum(bills) - sum(previous);
-      change = { since: last === today ? t`去年同期` : t`上一年`, difference, percent: difference / sum(previous) * 100 };
+      change = { since: typeof period === "string" && last !== today ? t`上一年` : t`去年同期`, difference, percent: difference / sum(previous) * 100 };
     }
   }
   return {
