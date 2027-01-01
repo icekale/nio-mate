@@ -11,7 +11,6 @@ import { CardLayoutSettings } from "./CardLayoutSettings";
 import { AlertSettingsPanel } from "./AlertSettingsPanel";
 import { AutoBackupPanel } from "./AutoBackupPanel";
 import { MapApiSettingsPanel } from "./MapApiSettingsPanel";
-import { MqttSettingsPanel } from "./MqttSettingsPanel";
 import { QuickAuthPanel } from "./QuickAuthPanel";
 import { RadioSettings } from "./RadioSettings";
 import { HomeAssistantPanel } from "./HomeAssistantPanel";
@@ -45,7 +44,6 @@ export type SyncPanelId =
   | "stock"
   | "log"
   | "map"
-  | "mqtt"
   | "alerts"
   | "quick"
   | null;
@@ -92,7 +90,7 @@ export function SyncControlBar({
   brand = "nio",
 }: SyncControlBarProps) {
   const files = useStorageFiles(activePanel === "files");
-  // 备份里有全部账号的登录，AI 查询和 Home Assistant 的密钥一直有效，家庭成员里的管理员也不能用
+  // 备份里有全部账号的登录，AI 查询和直接接入 Home Assistant 的密钥一直有效，家庭成员里的管理员也不能用
   const [family, setFamily] = useState(false);
   useEffect(() => {
     if (!standalone && may("admin")) void fetchAccess().then(access => setFamily(Boolean(access?.name)));
@@ -130,13 +128,6 @@ export function SyncControlBar({
             className={`sync-hub-chip sync-hub-action${activePanel === "map" ? " active" : ""}`}
             onClick={() => toggle("map")}
           >{t`地图 API`}</button>
-          <button
-            type="button"
-            className={`sync-hub-chip sync-hub-action${activePanel === "mqtt" ? " active" : ""}`}
-            onClick={() => toggle("mqtt")}
-          >
-            MQTT
-          </button>
         </div>
 
         <span className="sync-hub-divider" aria-hidden="true" />
@@ -171,13 +162,13 @@ export function SyncControlBar({
             className={`sync-hub-chip${activePanel === "reader" ? " active" : ""}`}
             onClick={() => toggle("reader")}
           >{t`AI 查询`}</button>}
-          {!family && <button
+          <button
             type="button"
             role="tab"
             aria-selected={activePanel === "home"}
             className={`sync-hub-chip${activePanel === "home" ? " active" : ""}`}
             onClick={() => toggle("home")}
-          >Home Assistant</button>}
+          >Home Assistant</button>
           {window.nioAccount && (
             <button
               type="button"
@@ -266,11 +257,10 @@ export function SyncControlBar({
       {activePanel === "quick" && <QuickAuthPanel onDone={onQuickAuthDone} />}
       {activePanel === "log" && <SyncRuntimeLogPanel />}
       {activePanel === "map" && <MapApiSettingsPanel />}
-      {activePanel === "mqtt" && <MqttSettingsPanel />}
       {activePanel === "alerts" && <AlertSettingsPanel />}
       {activePanel === "backup" && <AutoBackupPanel />}
       {activePanel === "reader" && <ReaderPanel />}
-      {activePanel === "home" && <HomeAssistantPanel onMqtt={() => onPanelChange("mqtt")} />}
+      {activePanel === "home" && <HomeAssistantPanel family={family} />}
       {activePanel === "files" && (
         <StorageFilesPanel
           embedded

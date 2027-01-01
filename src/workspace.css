@@ -291,6 +291,8 @@ html.part { overflow: hidden; }
 .workspace .reader { display: grid; gap: 14px; }
 .workspace .reader :is(p, pre, .row) { margin: 0; }
 .workspace .reader .row { display: flex; flex-wrap: wrap; gap: 10px; }
+.workspace .reader label.row { flex-wrap: nowrap; font-size: var(--size-text); }
+.workspace .reader label.row > input { flex: none; }
 .workspace .reader .problem { padding: 10px 12px; font-size: var(--size-text); }
 .workspace .reader-new { display: grid; gap: 12px; padding: 14px 0; border: solid var(--stroke); border-width: 1px 0; }
 .workspace .reader-once { font-weight: 600; }
@@ -300,7 +302,10 @@ html.part { overflow: hidden; }
 .workspace .reader-text .btn { flex: none; }
 .workspace .home-key { display: grid; gap: 6px; font-size: var(--size-text); }
 .workspace .home-key > span { color: var(--muted); }
-.workspace .home-mqtt { display: grid; justify-items: start; gap: 10px; padding-top: 14px; border-top: 1px solid var(--stroke); }
+.workspace :is(.home-way, .home-mqtt) { display: grid; gap: 14px; margin: 0; padding: 0; }
+.workspace .home-way h4 { margin: 0; font-size: var(--size-text); }
+.workspace :is(.home-way, p) + .home-way { padding-top: 18px; border-top: 1px solid var(--stroke); }
+.workspace .home-twice { padding: 10px 12px; border-radius: var(--radius-block); background: var(--amber-soft); color: var(--amber-text); font-size: var(--size-text); line-height: 1.6; }
 @media (max-width: 640px) { .workspace .reader-text { display: grid; gap: 4px; } .workspace .reader-text .btn { justify-self: start; } }
 .workspace.restore-page { max-width: 720px; }
 .restore-page .section-actions .btn { margin-left: auto; }

@@ -320,6 +320,10 @@ npm run dev
 
 ## 更新日志
 
+### 未发布
+
+- **MQTT 和 Home Assistant 合成一页**：「设置 → 同步与设置」里只留「Home Assistant」，上面是直接接入，下面是通过 MQTT 接入，不用再在两页之间跳。两种都开着时会提醒，因为每辆车会在 Home Assistant 里出现两次。以前填好的 MQTT 设置和密钥照常使用。
+
 ### v2.16.0
 
 - **连不上 GitHub 也能更新**：查新版本时同时问 NIO Mate 主页和 GitHub，用较新的那个；Mac 版和安卓应用的安装包也可以从主页下载。以前只问 GitHub，连不上就一直看不到新版本。

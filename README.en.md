@@ -323,6 +323,10 @@ The development server forwards `/api` and `/data` to `http://localhost:17861`. 
 
 ## Changelog
 
+### Unreleased
+
+- **MQTT and Home Assistant on one page**: Settings → Sync & settings now only has "Home Assistant", with the direct connection at the top and MQTT below, so you no longer jump between two pages. It warns you when both are on, because every car would then show up twice in Home Assistant. Your MQTT settings and key keep working.
+
 ### v2.16.0
 
 - **Updates without GitHub**: looking for a new version now asks the NIO Mate website and GitHub and uses the newer answer. The installers for Mac and Android can be downloaded from the website too. Before, only GitHub was asked, so new versions never showed up where it can't be reached.

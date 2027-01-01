@@ -246,13 +246,13 @@ Every car brings entities for battery level, range, odometer, charging, door loc
 
 Home Assistant picks up the latest reading every 30 seconds. NIO Mate still reads the cars at its own intervals, so NIO gets no extra requests. Home Assistant can only read. It can't change records or control the car.
 
-The position is shared as well unless you turn off "Share the position too". Then the car is not on the map in Home Assistant, and everything else stays the same. The key is shown only once. Replacing it or turning access off ends the old one at once, and the key for "AI access" is not affected. Only the person who created the account can make a key.
+The position is shared as well unless you turn off "Share the position too". Then the car is not on the map in Home Assistant, and everything else stays the same. The key is shown only once. Replacing it or turning access off ends the old one at once, and the key for "AI access" is not affected. Only the person who created the account can make a key. Family members who are administrators only see MQTT on this page.
 
-The Mac app only answers its own Mac. Use MQTT for it, as described below; the card works there too. Turn on only one of the two, or every car shows up twice.
+The Mac app only answers its own Mac. Use MQTT for it, as described below; the card works there too. Turn on only one of the two, or every car shows up twice. The page warns you when both are on.
 
 ### MQTT and Home Assistant
 
-Enter your own MQTT server under **Settings → Sync & settings → MQTT** and turn it on. It is off by default. Every car in the account publishes its battery level, range, odometer, temperature, charging, door lock, each door and window, tyre pressure, modes such as guard and camping, update progress, position and current geofence, and sends events for trips, charging and swaps, arrivals and departures, and software updates. Once Home Assistant is connected to the same server, the cars appear automatically.
+Go to **Settings → Sync & settings → Home Assistant**, turn on "Publish to MQTT" under "Over MQTT", enter your own MQTT server and save. It is off by default. Every car in the account publishes its battery level, range, odometer, temperature, charging, door lock, each door and window, tyre pressure, modes such as guard and camping, update progress, position and current geofence, and sends events for trips, charging and swaps, arrivals and departures, and software updates. Once Home Assistant is connected to the same server, the cars appear automatically. Other software that supports MQTT can read them too.
 
 The published content includes the position of the car, so please control access to your MQTT server carefully. For topics and fields, see [mqtt.md](contracts/mqtt.md) (in Chinese).
 
