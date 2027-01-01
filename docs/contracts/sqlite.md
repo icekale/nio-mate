@@ -344,13 +344,13 @@ SQLite 行作用域由两个规范键决定（scripts/scope.ts）：
 | 15 | `energy_kwh` | REAL | 可空 | 估算补能量 kWh（2 位小数） |
 | 16 | `energy_source` | TEXT | 可空, CHECK IN (`soc_delta`, `power_service`, `none`) | 能量估算来源 |
 | 17 | `max_power_w` | REAL | 可空 | 充电最大功率 W（仅 charge 计算） |
-| 18 | `station_name` | TEXT | 可空 | 换电站简称（仅换电订单路径） |
+| 18 | `station_name` | TEXT | 可空 | 换电站简称；充电有订单时为订单里的充电站 |
 | 19 | `address` | TEXT | 可空 | 换电站地址（仅换电订单路径） |
 | 20 | `lat` | REAL | 可空 | 会话位置纬度 |
 | 21 | `lng` | REAL | 可空 | 会话位置经度 |
 | 22 | `geofence_id` | TEXT | 可空 | 命中的最近围栏 ID |
 | 23 | `geofence_name` | TEXT | 可空 | 命中的围栏名称（快照） |
-| 24 | `order_no` | TEXT | 可空 | 换电订单号；订单型换电会话唯一 |
+| 24 | `order_no` | TEXT | 可空 | 换电订单号，同一辆车不重复；充电为付过钱的充电订单号，几笔时用逗号隔开 |
 | 25 | `order_cost` | REAL | 可空 | 来自订单的金额 |
 | 26 | `geofence_cost` | REAL | 可空 | 按围栏费率计算的金额 |
 | 27 | `manual_cost` | REAL | 可空 | 手动覆盖金额 |
@@ -366,7 +366,7 @@ SQLite 行作用域由两个规范键决定（scripts/scope.ts）：
 
 - `energy_sessions_scope_time` ON `energy_sessions (profile, vehicle_id, start_at)`；
 - `energy_sessions_scope_kind_time` ON `energy_sessions (profile, vehicle_id, kind, start_at)`；
-- `energy_sessions_order_no` **UNIQUE** ON `energy_sessions (profile, vehicle_id, order_no) WHERE order_no IS NOT NULL`（部分唯一索引，保证同一作用域每个订单号最多一行会话，临时 / 充电会话 `order_no IS NULL` 不受约束）。
+- `energy_sessions_order_no` **UNIQUE** ON `energy_sessions (profile, vehicle_id, order_no) WHERE order_no IS NOT NULL`（部分唯一索引，保证同一作用域每个订单号最多一行会话，没有订单的不受约束）。
 
 ID 规则：
 
@@ -376,7 +376,7 @@ ID 规则：
 
 `source` 取值：`positions`（位置同步新建的充电 / 临时换电）、`swap_order`（订单同步新建或由临时会话合并而来）；`merged` 保留在 CHECK / 读取映射中，但当前实现不会写入该值（合并后的订单行仍为 `swap_order`）。`energy_source`：当前只写入 `soc_delta` 或 `none`；`power_service` 保留在 CHECK 中，未实现功率积分估算。`currency` 固定 `CNY`。
 
-`order_no` 语义：仅订单型换电会话有值；临时换电在订单到达并匹配时转为订单行并删除临时行；充电会话始终为 NULL。订单号来自订单 `orderNo.trim()`，空字符串订单被忽略。
+`order_no` 语义：临时换电在订单到达并匹配时转为订单行并删除临时行；充电会话对上了充电订单（`pe_shaman`）才有值，见 [ADR 0051](../adr/0051-charge-orders.md)。订单号来自订单 `orderNo.trim()`，空字符串订单被忽略。
 
 `duration_min`：`durationMinOf(startAt, endAt)` 规则：`endAt` 为 NULL 或 `endAt <= startAt` 时为 NULL，否则 `max(1, ceil((endAt - startAt) / 60000))`。
 
@@ -392,7 +392,7 @@ ID 规则：
   - 订单换电：`swapConfidence(hasFinish, hasSocBracket)` —— 二者皆有 → `high`；仅其一 → `medium`；都无 → `low`。`hasFinish` 指订单解析出有效的 `finishAt`；`hasSocBracket` 指能量 / SOC 元组自洽（`energy_kwh !== null` 且 `endSoc > startSoc`）。位置遥测补全订单行时通过 `orderRowHasFinish` 还原是否存在下单结束时间，避免把仅来自遥测的 `end_at` 当成 `finishAt`；SOC 与能量必须整组替换，禁止逐字段跨来源拼接。
 - `syncEnergyFromPositions(scope, { from? })`：不带 `from` 时读取该作用域全部 `positions`；带 `from` 时读取 `sampled_at >= from` 的行及 `from` 之前的一条前驱，若前驱处于 charging / swap，则继续向前回溯同状态且间隔不超过对应最大间隔的采样（避免跨 `from` 的会话被截断），并只发送 `endAt >= from` 的段。写入时：
   - 对 swap 段，先在订单型换电行（`kind = 'swap' AND order_no IS NOT NULL`）中按间隔 `<= SWAP_MATCH_GAP_MS = 10 * 60 * 1000` 匹配重叠订单（订单行缺 `end_at` 时按 `start_at + SWAP_DEFAULT_WINDOW_MS` 计算，`SWAP_DEFAULT_WINDOW_MS = 10 * 60 * 1000`）；选最小 gap，再按更小 `start_at`、更小 `id`。命中则只更新订单行的缺失位置 / 范围 / 里程与 SOC-能量整组、重算 confidence，并按 `sampled_at` 合并采样（同时间以遥测段为准）；不创建临时会话。
-  - 其他段（所有 charge、未命中订单的 swap）按确定 ID upsert，`source = "positions"`，`station_name` / `address` / `order_no` 等为 NULL；保留既有 `manual_cost`、`notes`、`created_at`；按段位置匹配围栏并计算 `geofence_cost`、`cost`、`cost_source`；重建该会话全部 `energy_samples`。任一写入发生（`touched`）后调用 `recomputeEnergyCosts(scope)`。
+  - 其他段（所有 charge、未命中订单的 swap）按确定 ID upsert，`source = "positions"`，新建时 `station_name` / `address` / `order_no` 等为 NULL；保留既有 `manual_cost`、`notes`、`created_at` 和充电订单的号码、实付与站名；按段位置匹配围栏并计算 `geofence_cost`、`cost`、`cost_source`；重建该会话全部 `energy_samples`。任一写入发生（`touched`）后调用 `recomputeEnergyCosts(scope)`。
 
 换电订单同步（`syncSwapOrders(orders, scope)` / `syncSwapOrdersFromDb(scope)`）：
 

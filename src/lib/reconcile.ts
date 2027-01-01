@@ -24,7 +24,7 @@ export interface MonthCheck extends Record<Compared, Pair | null> {
   differences: Difference[];
 }
 
-/** 全部换电订单 */
+/** 全部换电和充电订单 */
 export interface OrderCheck {
   orders: number;
   paid: number;
@@ -35,6 +35,9 @@ export interface OrderCheck {
   changedBy: number;
   /** 还没读到实付、先按原价算的 */
   unsettled: number;
+  /** 付过钱的充电订单 */
+  charges: number;
+  chargesPaid: number;
 }
 
 const number = (value: number, digits = 0) => value.toLocaleString(locale, { maximumFractionDigits: digits });
@@ -95,10 +98,11 @@ export function reason({ of, why }: Difference): string {
   }
 }
 
-export function ordersText({ orders, paid, missing, changed, changedBy, unsettled }: OrderCheck): string {
+export function ordersText({ orders, paid, missing, changed, changedBy, unsettled, charges, chargesPaid }: OrderCheck): string {
   return [
-    missing.length ? t`${orders} 笔换电订单里有 ${missing.length} 笔没有记上（${days(missing, fullDay)}）。` : t`${orders} 笔换电订单都记上了，实付合计 ${money(paid)}。`,
+    !orders ? "" : missing.length ? t`${orders} 笔换电订单里有 ${missing.length} 笔没有记上（${days(missing, fullDay)}）。` : t`${orders} 笔换电订单都记上了，实付合计 ${money(paid)}。`,
     changed ? t`其中 ${changed} 笔的花费你改过，合计比订单${changedBy < 0 ? t`少` : t`多`} ${money(Math.abs(changedBy))}。` : "",
     unsettled ? t`有 ${unsettled} 笔还没读到实付，先按原价算。` : "",
+    charges ? t`${charges} 笔充电订单的实付 ${money(chargesPaid)} 也算进了花费。` : "",
   ].join("");
 }

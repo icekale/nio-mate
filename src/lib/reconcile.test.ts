@@ -11,7 +11,7 @@ const month = (name: string, rest: Partial<MonthCheck> = {}): MonthCheck => ({
 });
 const car = (name: string, checks?: MonthCheck[], orderCheck: OrderCheck | null = null) => ({ name, selected: true, statistics: { months: [], days: [], bills: [], maintenance: [], checks, orderCheck } }) as VehicleEntry;
 const show = (...cars: VehicleEntry[]) => renderToStaticMarkup(createElement(Reconcile, { cars })).replace(/<[^>]+>/g, "|").replace(/\|+/g, "|");
-const orders: OrderCheck = { orders: 87, paid: 148.49, missing: [], changed: 0, changedBy: 0, unsettled: 0 };
+const orders: OrderCheck = { orders: 87, paid: 148.49, missing: [], changed: 0, changedBy: 0, unsettled: 0, charges: 0, chargesPaid: 0 };
 
 test("都对得上时写明两边的合计和订单，还没有核对过的车不显示", () => {
   const old = month("2023-12", { km: null, charge: null, charged: 80.4 });
@@ -61,4 +61,5 @@ test("每种原因各有一句话", () => {
 test("订单写明漏记的、改过的和没读到实付的", () => {
   const text = ordersText({ ...orders, missing: [new Date(2025, 4, 3, 10).getTime()], changed: 2, changedBy: -30, unsettled: 1 });
   assert.equal(text, "87 笔换电订单里有 1 笔没有记上（2025 年 5 月 3 日）。其中 2 笔的花费你改过，合计比订单少 ¥30.00。有 1 笔还没读到实付，先按原价算。");
+  assert.equal(ordersText({ ...orders, orders: 0, charges: 2, chargesPaid: 41.95 }), "2 笔充电订单的实付 ¥41.95 也算进了花费。");
 });

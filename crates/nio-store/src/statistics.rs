@@ -1,7 +1,7 @@
 //! Long-term statistics for one vehicle, grouped by Shanghai calendar month.
 
 use nio_core::energy::round2;
-use nio_core::{local_day_key, SHANGHAI_OFFSET_MS};
+use nio_core::{local_day_key, SessionSource, SHANGHAI_OFFSET_MS};
 use rusqlite::params;
 use serde::Serialize;
 use std::cmp::Ordering;
@@ -251,25 +251,31 @@ impl Store {
         let mut earlier_bills = Vec::new();
         let mut charged = self.recorded_charges(profile, vehicle_id)?;
         for charge in self.charges_between(profile, vehicle_id, &history)? {
-            charged.push(Charged::from(&charge));
+            if charge.energy_kwh.is_some() {
+                charged.push(Charged::from(&charge));
+            }
+            let estimated = charge.source == SessionSource::Trips;
             let day = local_day_key(charge.start_at, SHANGHAI_OFFSET_MS);
             let kwh = charge.energy_kwh.unwrap_or(0.0);
             let cost = charge.cost.unwrap_or(0.0);
             earlier_bills.push(EnergyBill {
                 day: day.clone(),
                 kind: "charge".to_string(),
-                place: charge.geofence_name.or(charge.address),
+                place: charge
+                    .station_name
+                    .or(charge.geofence_name)
+                    .or(charge.address),
                 cost: charge.cost,
-                estimated: true,
+                estimated,
             });
             let month = months.entry(day[..7].to_string()).or_default();
             month.charge_count += 1;
-            month.charge_estimated_count += 1;
+            month.charge_estimated_count += i64::from(estimated);
             month.charge_energy_kwh = round2(month.charge_energy_kwh + kwh);
             month.charge_cost = round2(month.charge_cost + cost);
             let day = days.entry(day).or_default();
             day.charge_count += 1;
-            day.charge_estimated_count += 1;
+            day.charge_estimated_count += i64::from(estimated);
             day.charge_energy_kwh = round2(day.charge_energy_kwh + kwh);
             day.energy_cost = round2(day.energy_cost + cost);
         }

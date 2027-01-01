@@ -53,7 +53,7 @@ export function Reconcile({ cars }: { cars: VehicleEntry[] }) {
   if (!checked.length) return null;
   return <section className="stat-chart reconcile">
     <h2>{t`和蔚来核对`}</h2>
-    <p className="stat-note">{t`每个过完的月份都和蔚来的月报比，换电花费和订单比。`}</p>
+    <p className="stat-note">{t`每个过完的月份都和蔚来的月报比，花费和订单比。`}</p>
     {checked.map(car => <CarChecks key={car.key ?? car.name} car={car} named={cars.length > 1} />)}
   </section>;
 }
