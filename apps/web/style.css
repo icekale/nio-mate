@@ -40,6 +40,17 @@ footer { color: var(--secondary); font-size: .8125rem; text-align: center; }
 .code-button { min-height: 36px; padding: 0 var(--gap-s); color: var(--brand-ink); white-space: nowrap; }
 .code-button:disabled { background: transparent; }
 .login-form .actions { margin-top: var(--gap-m); }
+/* 已登录时添加账号或重新登录，在当前页面上弹出。页面里已经有的几个链接不再重复 */
+#login-dialog { width: min(420px, 100% - 32px); max-height: calc(100dvh - 32px); padding: 24px 28px 8px; border: 0; border-radius: var(--radius-dialog); background: var(--surface); color: var(--text); box-shadow: var(--shadow); }
+#login-dialog::backdrop { background: var(--veil); }
+#login-dialog .content { width: auto; }
+#login-dialog :is(.data-notice, .restore-link) { display: none; }
+#login-dialog h1 { margin: 0 32px 4px 0; font-size: 1.125rem; }
+#login-dialog #hint { font-size: var(--caption-size); line-height: 1.6; }
+#login-dialog .login-form { margin-top: var(--gap-l); }
+#close-login { position: absolute; top: 12px; right: 12px; display: grid; place-items: center; width: 44px; color: var(--secondary); }
+#close-login svg { width: 20px; fill: none; stroke: currentColor; stroke-width: 1.8; stroke-linecap: round; }
+html:has(#login-dialog[open]) { overflow: hidden; }
 .captcha-backdrop { position: fixed; inset: 0; z-index: 20; display: grid; place-items: center; padding: var(--gap-l); background: #050b2780; }
 .captcha-card { width: min(100%, 380px); padding: var(--gap-l); border-radius: var(--corner); background: var(--surface); box-shadow: 0 16px 48px #050b2740; }
 .captcha-head { display: flex; align-items: center; justify-content: space-between; margin-bottom: var(--gap-s); }
@@ -54,7 +65,7 @@ dd { margin: 0; text-align: right; font-variant-numeric: tabular-nums; }
 /* 大屏幕上表单和标志一起放大，和 guards.rs 里的几个页面一样 */
 @media (min-width: 1800px) and (min-height: 1100px) {
   #signin { grid-template-columns: 1fr 720px; }
-  .scene .brand, .content, #panel > footer { zoom: 1.25; }
+  .scene .brand, #panel > :is(.content, footer) { zoom: 1.25; }
 }
 @media (max-width: 760px) {
   /* 插画只用剩下的高度，下面最多约 570px 的内容（两个链接都有时）不用滑动就能看全 */
@@ -63,6 +74,8 @@ dd { margin: 0; text-align: right; font-variant-numeric: tabular-nums; }
   .logo { width: 26px; }
   #panel { padding: var(--gap-xl) var(--gap-xl) max(var(--gap-l), env(safe-area-inset-bottom)); }
   h1 { font-size: 1.375rem; }
+  /* 靠上放，键盘弹出来时按钮还看得到 */
+  #login-dialog { margin-top: max(56px, env(safe-area-inset-top)); padding-inline: 20px; }
   .actions { margin-top: var(--gap-xl); }
 }
 /* 只有登录页跟随系统的深色外观，登录后的页面始终是浅色。乐道和萤火虫的深色在 skins.css */
@@ -79,6 +92,8 @@ dd { margin: 0; text-align: right; font-variant-numeric: tabular-nums; }
   .primary:enabled:hover { background: var(--action-pressed); }
 }
 @media (prefers-reduced-motion: no-preference) {
+  #login-dialog[open] { animation: dialog-in 180ms var(--press-ease); }
+  @keyframes dialog-in { from { opacity: 0; transform: translateY(8px); } }
   button:not(:focus-visible) { transition: transform 140ms var(--press-ease); }
   button:enabled:active:not(:focus-visible,[aria-disabled=true]) { transform: scale(.97); }
 }
