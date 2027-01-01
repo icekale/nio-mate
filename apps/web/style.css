@@ -23,7 +23,7 @@ button:focus-visible { outline: 2px solid var(--brand-ink); outline-offset: 4px;
 .primary { width: 100%; min-height: 48px; padding: var(--gap-s) var(--gap-l); background: var(--action); border-radius: var(--corner); color: #fff; font-weight: 500; }
 .primary:enabled:active { background: var(--action-pressed); }
 button:disabled { cursor: wait; background: var(--subtle); color: var(--secondary); }
-footer { color: var(--secondary); font-size: .8125rem; text-align: center; }
+footer { color: var(--secondary); font-size: var(--size-text); text-align: center; }
 #feedback { min-height: 1.8em; margin-top: var(--gap-s); font-size: var(--caption-size); }
 .restore-link { display: flex; width: fit-content; align-items: center; min-height: 44px; color: var(--brand-ink); font-size: var(--caption-size); }
 .login-form { margin-top: var(--gap-xl); display: grid; gap: var(--gap-s); }
@@ -61,7 +61,7 @@ html:has(#login-dialog[open]) { overflow: hidden; }
 dl { font-size: var(--caption-size); margin-top: var(--gap-xl); }
 dl div { display: flex; justify-content: space-between; align-items: baseline; gap: var(--gap-s); padding-block: var(--gap-s); border-bottom: 1px solid var(--divider); }
 dt { color: var(--secondary); }
-dd { margin: 0; text-align: right; font-variant-numeric: tabular-nums; }
+dd { margin: 0; text-align: right; }
 /* 大屏幕上表单和标志一起放大，和 guards.rs 里的几个页面一样 */
 @media (min-width: 1800px) and (min-height: 1100px) {
   #signin { grid-template-columns: 1fr 720px; }
