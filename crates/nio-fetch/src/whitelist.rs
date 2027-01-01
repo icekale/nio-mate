@@ -92,14 +92,18 @@ fn collapse_slashes(path: &str) -> String {
     out
 }
 
+/// One swap order. The same service also starts and pays swaps.
+fn is_swap_order(path: &str) -> bool {
+    let order = path.strip_prefix("/app/api/pe/v1/swap/order/");
+    order.is_some_and(|id| !id.is_empty() && id.bytes().all(|b| b.is_ascii_digit()))
+}
+
 fn is_vehicle_route(url: &Url) -> bool {
     let origin = url.origin().ascii_serialization();
     match origin.as_str() {
         "https://app.nio.com" => {
             let path = url.path();
-            // One swap order. The same service also starts and pays swaps.
-            let order = path.strip_prefix("/app/api/pe/v1/swap/order/");
-            order.is_some_and(|id| !id.is_empty() && id.bytes().all(|b| b.is_ascii_digit()))
+            is_swap_order(path)
                 || matches!(
                     path,
                     "/app/api/icar/v2/switch/cars"
@@ -107,7 +111,10 @@ fn is_vehicle_route(url: &Url) -> bool {
                         | "/app/api/pe/v2/power/swap/battery-list"
                 )
         }
-        "https://app-alps.nio.com" => url.path() == "/app/api/pe/v2/power/swap/battery-list",
+        "https://app-alps.nio.com" => {
+            let path = url.path();
+            is_swap_order(path) || path == "/app/api/pe/v2/power/swap/battery-list"
+        }
         "https://icar.onvo.cn" | "https://icar.firefly.com.cn" => {
             let path = url.path();
             let car = |part: &str| {
@@ -187,15 +194,18 @@ fn is_trip_route(path: &str) -> bool {
     }
 }
 
-/// One workshop order and its fees, as NIO's own web page reads them. Reading only: the same service
-/// also changes, cancels and pays orders.
+/// One workshop order and its fees, as the web pages of NIO and ONVO read them. Reading only: the same
+/// service also changes, cancels and pays orders.
 fn is_repair_route(path: &str) -> bool {
     let number = |part: &str| {
         part.bytes()
             .all(|b| b.is_ascii_alphanumeric() || b == b'_' || b == b'-')
             && part.bytes().any(|b| b.is_ascii_digit())
     };
-    let Some(rest) = path.strip_prefix("/moat/101684/v1/") else {
+    let rest = path
+        .strip_prefix("/moat/101684/v1/")
+        .or_else(|| path.strip_prefix("/moat/1100420/v1/"));
+    let Some(rest) = rest else {
         return false;
     };
     match rest.split('/').collect::<Vec<_>>()[..] {
@@ -420,45 +430,50 @@ mod tests {
 
     #[test]
     fn a_swap_order_can_be_read_with_the_login_but_not_changed() {
-        let route = |path: &str, method: &str| {
-            let url = format!("https://app.nio.com/app/api/pe/v1/swap{path}");
-            allowed_route(&Url::parse(&url).unwrap(), method)
-        };
-        assert_eq!(route("/order/123456", "GET"), Some(RouteKind::Vehicle));
-        for (path, method) in [
-            ("/order/123456", "POST"),
-            ("/order/123456/pay", "GET"),
-            ("/order/", "GET"),
-            ("/order/discounts-price", "GET"),
-            ("/scan", "GET"),
-            ("", "POST"),
-        ] {
-            assert_eq!(route(path, method), None, "{method} {path}");
+        for brand in [nio_auth::Brand::Nio, nio_auth::Brand::Onvo] {
+            let order = crate::swap_order_url(brand, "123456");
+            let route = |path: &str, method: &str| {
+                let url = order.replace("/order/123456", path);
+                allowed_route(&Url::parse(&url).unwrap(), method)
+            };
+            assert_eq!(route("/order/123456", "GET"), Some(RouteKind::Vehicle));
+            for (path, method) in [
+                ("/order/123456", "POST"),
+                ("/order/123456/pay", "GET"),
+                ("/order/", "GET"),
+                ("/order/discounts-price", "GET"),
+                ("/scan", "GET"),
+                ("", "POST"),
+            ] {
+                assert_eq!(route(path, method), None, "{brand:?} {method} {path}");
+            }
         }
     }
 
     #[test]
     fn workshop_orders_can_be_read_with_the_login_but_not_changed() {
-        let route = |path: &str, method: &str| {
-            let url = format!("{GATEWAY_ORIGIN}/moat/101684/v1/{path}");
-            allowed_route(&Url::parse(&url).unwrap(), method)
-        };
-        for path in [
-            "orders/123456",
-            "repair/maintenance-requirements-detail/MAI1/new",
-        ] {
-            assert_eq!(route(path, "GET"), Some(RouteKind::Gateway), "{path}");
-            assert_eq!(route(path, "POST"), None, "{path}");
-        }
-        for path in [
-            "orders",
-            "orders/init-infos",
-            "orders/cancel/123456",
-            "repair/maintenance/confirm",
-            "pay-order/create",
-        ] {
-            assert_eq!(route(path, "GET"), None, "{path}");
-            assert_eq!(route(path, "POST"), None, "{path}");
+        for gateway in ["101684", "1100420"] {
+            let route = |path: &str, method: &str| {
+                let url = format!("{GATEWAY_ORIGIN}/moat/{gateway}/v1/{path}");
+                allowed_route(&Url::parse(&url).unwrap(), method)
+            };
+            for path in [
+                "orders/123456",
+                "repair/maintenance-requirements-detail/MAI1/new",
+            ] {
+                assert_eq!(route(path, "GET"), Some(RouteKind::Gateway), "{path}");
+                assert_eq!(route(path, "POST"), None, "{path}");
+            }
+            for path in [
+                "orders",
+                "orders/init-infos",
+                "orders/cancel/123456",
+                "repair/maintenance/confirm",
+                "pay-order/create",
+            ] {
+                assert_eq!(route(path, "GET"), None, "{path}");
+                assert_eq!(route(path, "POST"), None, "{path}");
+            }
         }
     }
 }

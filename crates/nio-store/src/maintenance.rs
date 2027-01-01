@@ -1,5 +1,6 @@
 //! Workshop visits from the service orders. The order list does not carry the amount; it is read from
-//! each order once it is finished. What the owner entered counts before it.
+//! each order once it is finished. What the owner entered counts before it. The list can also keep a
+//! visit that is over as it was at first (an ONVO owner saw that), so the order itself is asked then.
 
 use std::collections::BTreeMap;
 
@@ -25,11 +26,28 @@ pub struct MaintenanceBill {
     pub deducted: f64,
 }
 
-#[derive(Debug, Clone, Copy, PartialEq, Serialize, Deserialize)]
+#[derive(Debug, Clone, Default, PartialEq, Serialize, Deserialize)]
 struct BillLookup {
     bill: Option<MaintenanceBill>,
     tries: u32,
     at: i64,
+    /// How the visit ended by its own page, such as `服务已完成`, when the list did not say so.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    ended: Option<String>,
+}
+
+pub fn is_finished(status: &str) -> bool {
+    status.contains("完成")
+}
+
+/// Finished, cancelled or otherwise closed: nothing more will happen to it.
+fn is_over(status: &str) -> bool {
+    let ends = ["取消", "终止", "关闭", "结束"];
+    is_finished(status) || ends.iter().any(|end| status.contains(end))
+}
+
+fn listed_status(order: &Value) -> String {
+    text(order.get("orderStatusName")).unwrap_or_default()
 }
 
 #[derive(Debug, Clone, PartialEq, Serialize)]
@@ -52,6 +70,12 @@ fn text(value: Option<&Value>) -> Option<String> {
     (!text.is_empty()).then(|| text.to_string())
 }
 
+/// Only when the list does not know that it is over.
+fn ended(order: &Value, lookup: Option<&BillLookup>) -> Option<String> {
+    let ended = lookup?.ended.as_ref()?;
+    (!is_over(&listed_status(order))).then(|| ended.clone())
+}
+
 impl Store {
     /// Newest first, without cancelled orders.
     pub fn maintenance(&self, profile: &str, vehicle_id: &str) -> Result<Vec<MaintenanceRecord>> {
@@ -64,11 +88,12 @@ impl Store {
             {
                 continue;
             }
-            let status = text(order.get("orderStatusName")).unwrap_or_default();
             let created = epoch_ms(order.get("createTime"));
             let (Some(order_no), Some(created)) = (text(order.get("orderNo")), created) else {
                 continue;
             };
+            let status =
+                ended(&order, bills.get(&order_no)).unwrap_or_else(|| listed_status(&order));
             if status.contains("取消") {
                 continue;
             }
@@ -89,7 +114,7 @@ impl Store {
                 day: local_day_key(done_at.or(due_at).unwrap_or(created), SHANGHAI_OFFSET_MS),
                 items,
                 shop: text(more.pointer("/dealer_info/dealer_name")),
-                finished: status.contains("完成"),
+                finished: is_finished(&status),
                 status,
                 cost: entered
                     .get(&order_no)
@@ -122,17 +147,63 @@ impl Store {
             .unwrap_or_default())
     }
 
-    /// Finished orders whose amount is unknown and was not asked for lately. Newest first.
-    pub fn unread_bills(&self, profile: &str, vehicle_id: &str, now: i64) -> Result<Vec<String>> {
+    /// Finished orders whose amount is unknown, and those that are not over by the list, unless they
+    /// were asked for lately. Newest first.
+    pub fn unread_bills(
+        &self,
+        profile: &str,
+        vehicle_id: &str,
+        now: i64,
+    ) -> Result<Vec<MaintenanceRecord>> {
         let saved = self.maintenance_bills(profile, vehicle_id)?;
         let mut orders = self.maintenance(profile, vehicle_id)?;
         orders.retain(|order| {
             let due = |lookup: &BillLookup| {
-                lookup.bill.is_none() && lookup.tries < MAX_TRIES && now - lookup.at >= DAY_MS
+                let rested = now - lookup.at >= DAY_MS;
+                let again = lookup.tries == 0 || lookup.tries < MAX_TRIES && rested;
+                match order.finished {
+                    true => lookup.bill.is_none() && again,
+                    false => rested,
+                }
             };
-            order.finished && saved.get(&order.order_no).is_none_or(due)
+            let open = !is_over(&order.status);
+            (order.finished || open) && saved.get(&order.order_no).is_none_or(due)
         });
-        Ok(orders.into_iter().map(|order| order.order_no).collect())
+        Ok(orders)
+    }
+
+    /// What the page of an order that is not over by the list says; empty when it says nothing.
+    pub fn save_visit_status(
+        &self,
+        profile: &str,
+        vehicle_id: &str,
+        order_no: &str,
+        status: &str,
+        now: i64,
+    ) -> Result<()> {
+        self.save_bill_lookup(profile, vehicle_id, order_no, now, |lookup| {
+            lookup.ended = is_over(status).then(|| status.trim().to_string());
+        })
+    }
+
+    /// Shows in the order list how a visit ended when the list itself does not know.
+    pub fn add_visit_ends(&self, orders: &mut [Value]) -> Result<()> {
+        let sql = "SELECT json FROM vehicle_documents WHERE name = ?1";
+        let mut stmt = self.conn.prepare(sql)?;
+        let found = stmt.query_map([BILLS_DOCUMENT], |row| row.get::<_, String>(0))?;
+        let mut lookups = BTreeMap::new();
+        for text in found {
+            let saved = serde_json::from_str::<BTreeMap<String, BillLookup>>(&text?);
+            lookups.extend(saved.unwrap_or_default());
+        }
+        for order in orders {
+            let number = text(order.get("orderNo"));
+            let lookup = number.and_then(|number| lookups.get(&number));
+            if let Some(ended) = ended(order, lookup) {
+                order["orderStatusName"] = ended.into();
+            }
+        }
+        Ok(())
     }
 
     /// `None` when NIO shows no amount for the order.
@@ -144,14 +215,24 @@ impl Store {
         bill: Option<MaintenanceBill>,
         now: i64,
     ) -> Result<()> {
+        self.save_bill_lookup(profile, vehicle_id, order_no, now, |lookup| {
+            lookup.bill = bill;
+            lookup.tries += 1;
+        })
+    }
+
+    fn save_bill_lookup(
+        &self,
+        profile: &str,
+        vehicle_id: &str,
+        order_no: &str,
+        now: i64,
+        change: impl FnOnce(&mut BillLookup),
+    ) -> Result<()> {
         let mut saved = self.maintenance_bills(profile, vehicle_id)?;
-        let tries = saved.get(order_no).map_or(0, |lookup| lookup.tries) + 1;
-        let lookup = BillLookup {
-            bill,
-            tries,
-            at: now,
-        };
-        saved.insert(order_no.to_string(), lookup);
+        let lookup = saved.entry(order_no.to_string()).or_default();
+        lookup.at = now;
+        change(lookup);
         let value = serde_json::to_value(&saved).unwrap_or_default();
         self.write_document(profile, vehicle_id, BILLS_DOCUMENT, Some(&value), now)
     }
