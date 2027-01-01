@@ -20,8 +20,8 @@
 </p>
 
 <p align="center">
-  <img alt="Version" src="https://img.shields.io/badge/version-2.12.3-16a34a">
-  <img alt="macOS" src="https://img.shields.io/badge/macOS%2014%2B-Apple%20Silicon-111827">
+  <img alt="Version" src="https://img.shields.io/badge/version-2.13.0-16a34a">
+  <img alt="macOS" src="https://img.shields.io/badge/macOS-14%2B-111827">
   <img alt="Docker" src="https://img.shields.io/badge/Docker-amd64%20%7C%20arm64-2496ED">
   <img alt="License" src="https://img.shields.io/badge/license-AGPL--3.0-blue">
 </p>
@@ -108,9 +108,9 @@ If you have both, the Mac app can [connect to the Docker version](#connecting-th
 
 ### Mac
 
-Requires Apple Silicon and macOS 14 or later.
+Requires macOS 14 or later.
 
-1. Download the DMG from [Releases](https://github.com/icekale/nio-mate/releases/latest) and drag the app to Applications.
+1. Download the DMG from [Releases](https://github.com/icekale/nio-mate/releases/latest) and drag the app to Applications. With Apple silicon, choose the file with `arm64` in its name, with Intel the one with `intel`. v2.12.3 and earlier have no package for Intel. If you are not sure, open the Apple menu in the top left corner and choose About This Mac.
 2. Allow and open the app as described below.
 3. Go to **Settings → My accounts**, choose the brand and sign in with your phone number and an SMS code. NIO accounts can also use a password. The app reads your cars automatically and starts recording.
 
@@ -137,6 +137,8 @@ docker run -d --name nio-mate --init --restart unless-stopped \
 ```
 
 Open [http://localhost:17861](http://localhost:17861/), sign in to your account and switch between cars at the top. For Unraid, see the [deployment guide](deploy/unraid/README.en.md).
+
+Docker Hub has the same image. If `ghcr.io` can't be reached, or your NAS only downloads from Docker Hub, change the last line to `icekale/nio-mate:latest`.
 
 The pages follow the language of your browser. Notifications, the monthly report and Home Assistant entity names are in Chinese unless you choose English under **Settings → Sync & settings → Notifications** or add `-e NIO_LANG=en`.
 
@@ -197,7 +199,7 @@ The first time you open it, it searches the local network for a server. When it 
 
 The app asks GitHub for the latest version once a day. It notifies you once about a new version and lists the changes and steps under **Settings → App updates**. It never downloads or installs anything by itself. You can turn the check off under Settings → Sync & settings → Notifications.
 
-- **Mac app**: download the new DMG, quit NIO Mate with ⌘Q, drag the new app to Applications and choose Replace.
+- **Mac app**: download the new DMG (`arm64` for Apple silicon, `intel` for Intel), quit NIO Mate with ⌘Q, drag the new app to Applications and choose Replace.
 - **Docker version**: run `docker pull ghcr.io/icekale/nio-mate:latest`, remove the old container and start it again with the same command as before.
 - **Android app**: download the new package and install it over the old one. Your sign-in and settings are kept.
 - **Docker Compose**: update the code in the source folder and run `docker compose -f apps/session/compose.yaml up -d --build` again. For Unraid, see the [update guide](deploy/unraid/README.en.md#updating).
@@ -314,13 +316,18 @@ The development server forwards `/api` and `/data` to `http://localhost:17861`. 
 
 ## Changelog
 
-### Unreleased
+### v2.13.0
 
-- **English**: the web version, the Mac app, the Android app, the website and the documentation are available in English. Pages follow the language of the browser or system, and you can choose one yourself under Settings → Sync & settings → Appearance & photos. Notifications, pushes, the monthly report and Home Assistant entity names stay in Chinese in the Docker version until you choose English under Notifications or set `NIO_LANG=en`. The Mac app follows the system. Car and place names, notes, task names and announcements from NIO are shown as they are.
+- **English**: the web version, the Mac app, the Android app, the website and the documentation are available in English. Pages follow the language of the browser or system, and you can choose one yourself under Settings → Sync & settings → Appearance & photos. Notifications, pushes, the monthly report and Home Assistant entity names stay in Chinese in the Docker version until you choose English under Notifications or set `NIO_LANG=en`. The Mac app follows the system. Car and place names, notes, task names and announcements from NIO are shown as they are. Release notes now come in English as well.
+
+### v2.12.4
+
+- **The Mac app supports Intel**: there is a separate package for Intel Macs, with `intel` in its file name. The one for Apple silicon is still `arm64`. Settings → App updates offers the package that fits the chip of your Mac.
+- **The Docker image is also on Docker Hub**: if `ghcr.io` can't be reached, use `icekale/nio-mate:latest`. It is the same image.
 - **Mac app: system widgets**: search for NIO Mate in the widget gallery of macOS and drag it to the desktop or Notification Center. Size and alignment match Weather, Calendar and other widgets. "Vehicle status" comes in small and medium, and you can fix it to one car with the right-click menu. "All cars" shows up to 3 cars at once. The previous desktop widget still works as before.
 - **The surprise shop is only visited when that is certain to be missing**: "Complete the extras of the rewards square every day" used to take "could not be read" for "not done yet". It reported a visit every half hour, and when NIO answered that today's visit was already counted, it also called an API that might use up a make-up card. A visit is now only reported when NIO says clearly that today's is missing, at most 3 times a day and at least 3 hours apart. It only says "done" once NIO counts it, and that API is no longer used. Daily cards are now all collected by the daily check-in, including those of check-ins on the phone.
 - **Rewards of rewards centre tasks are shown and collected**: a completed task in the rewards centre with a reward used to be neither shown nor collected automatically. It is now listed under "Rewards ready to collect" and collected together with the others when automatic collecting is on. If the reward is a mystery box that could not be opened at that moment, it is tried again for 7 days and only given up when the event is over.
-- **Refused reward requests are not sent over and over**: expired browsing tasks and group box links used to be tried 48 times a day, some with a push every time. They are now tried again after 6 hours. For browsing and sharing tasks that NIO never counts, the time doubles each time, up to once every 7 days. The same problem is only pushed once, and the page shows the reason while waiting. Posters that have to be shared 3 times are shared in 3 steps, and sharing once no longer counts as done.
+- **Refused reward requests are not sent over and over**: expired browsing tasks and group box links used to be tried 48 times a day, some with a push every time. They are now tried again after 6 hours. For browsing and sharing tasks that NIO never counts, the time doubles each time, up to once every 7 days. The same problem is only pushed once, and the page shows the reason while waiting. Posters that have to be shared 3 times are shared in 3 steps, and sharing once no longer counts as done. The new intervals have not been checked with a real account yet. The log under "Automatic tasks" shows what really happened.
 - **The rewards page says when its content is from the previous check**: when a whole check failed, the page used to say nothing. When only part of it could not be read, that part was empty and exchange cards showed 0. The page now says that it could not be read and keeps the previous content. A restart in the middle of a check no longer forgets what was collected or opened.
 - **Stock alerts only sound once when an item is back in stock**: every sale used to trigger another alert while the item was in stock. You are now only notified when it changes from out of stock to in stock, and changing the product link starts over. Stock alerts of the Docker version now also reach connected Mac and phone apps.
 - **Red messages disappear once reading works again**: when one update in the background failed, the message on pages such as "Totals", "Timeline" and "Vehicle details" used to stay, even after later updates worked. It is now removed as soon as new content is read. When "Service orders" can't be read, the page gives the reason instead of looking as if there were no orders, and when only the maintenance records are missing, the orders are shown as usual.

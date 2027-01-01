@@ -20,7 +20,7 @@
 </p>
 
 <p align="center">
-  <img alt="Version" src="https://img.shields.io/badge/version-2.12.4-16a34a">
+  <img alt="Version" src="https://img.shields.io/badge/version-2.13.0-16a34a">
   <img alt="macOS" src="https://img.shields.io/badge/macOS-14%2B-111827">
   <img alt="Docker" src="https://img.shields.io/badge/Docker-amd64%20%7C%20arm64-2496ED">
   <img alt="License" src="https://img.shields.io/badge/license-AGPL--3.0-blue">
@@ -316,9 +316,12 @@ npm run dev
 
 ## 更新日志
 
+### v2.13.0
+
+- **支持英文**：网页版、Mac 应用、安卓应用、主页和说明文档都有了英文。页面跟随浏览器或系统的语言，也可以在「设置 → 同步与设置 → 外观与照片」里自己选。Docker 版的提醒、推送、月报和 Home Assistant 实体名称默认仍是中文，要用英文时在「提醒」里选，或设 `NIO_LANG=en`；Mac 应用跟随系统。车名、地名、备注、蔚来的任务名和公告照原文显示。以后的发布说明也带英文。
+
 ### v2.12.4
 
-- **支持英文**：网页版、Mac 应用、安卓应用、主页和说明文档都有了英文。页面跟随浏览器或系统的语言，也可以在「设置 → 同步与设置 → 外观与照片」里自己选。Docker 版的提醒、推送、月报和 Home Assistant 实体名称默认仍是中文，要用英文时在「提醒」里选，或设 `NIO_LANG=en`；Mac 应用跟随系统。车名、地名、备注、蔚来的任务名和公告照原文显示。
 - **Mac 版支持 Intel**：多了一个给 Intel Mac 的安装包，文件名带 `intel`；Apple 芯片的仍是 `arm64`。「设置 → 应用更新」会按这台 Mac 的芯片给出对应的安装包。
 - **Docker 镜像也在 Docker Hub 提供**：`ghcr.io` 拉不动时，可以用 `icekale/nio-mate:latest`，内容相同。
 - **Mac 版：可以用系统小组件了**：在系统的小组件库里搜索 NIO Mate，拖到桌面或通知中心，大小和对齐都与天气、日历等小组件一致。「车况」有小号和中号，右键选「编辑“车况”」可以固定一辆车；「全部车辆」最多同时看 3 辆。原来的桌面小组件照旧可用。
