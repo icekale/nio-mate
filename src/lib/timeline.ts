@@ -31,9 +31,11 @@ export interface DriveRecord {
   endAddress?: string | null;
   /** 本应用没有记录到、来自蔚来的行程；路线还没有读到时没有地点 */
   fromNio?: boolean;
-  /** 在蔚来 APP 里合并过的行程，按中途停车分成的每一段，旧的在前；旧版服务器没有 */
+  /** 在蔚来 APP 里合并过的行程的每一段，旧的在前；旧版服务器没有 */
   legs?: DriveLeg[];
-  /** 合并行程的其中一段：整条行程的编号，用来读轨迹。里程和耗电是按轨迹分摊的 */
+  /** 每一段取自蔚来的「原旅程」，还是按中途停车分的；后一种连里程也是按轨迹分摊的 */
+  legsFrom?: "originals" | "stops";
+  /** 合并行程的其中一段：整条行程的编号，用来读轨迹。耗电是按轨迹分摊的 */
   tripId?: string;
 }
 
@@ -139,7 +141,7 @@ export async function fetchRecentDrives(limit: number): Promise<DriveRecord[]> {
   return apiList<DriveRecord>(`/api/drives?limit=${limit}`, "drives").catch(() => []);
 }
 
-/** 合并过的行程换成其中的每一段，从新到旧。蔚来只给整条的电量，中途的不知道；中途的地名要在「地点与足迹」查过才有 */
+/** 合并过的行程换成其中的每一段，从新到旧。蔚来只给整条的电量，中途的不知道 */
 export function legsOf(drives: DriveRecord[]): DriveRecord[] {
   return drives.flatMap(({ legs, ...drive }) => !legs?.length ? [drive] : legs.map((leg, i) => ({
     ...drive, startPlace: null, startAddress: null, endPlace: null, endAddress: null, ...leg, id: `${drive.id}:${i}`, tripId: drive.id,

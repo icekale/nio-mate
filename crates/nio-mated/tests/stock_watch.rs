@@ -3,8 +3,9 @@ use nio_fetch::{HttpRequest, HttpResponse, Transport};
 use nio_mated::stock_watch::{
     ack_alert, build_cookie, build_stock_cookie, check_stock_watch_with, find_goods_map,
     get_poll_sec, get_targets, is_in_stock, load_state, normalize_poll_sec_str,
-    normalize_poll_sec_value, parse_yiyuan_url, redact_stock_response, save_auth, save_poll_sec,
-    stock_fingerprint, stock_watch_file, stock_watch_headers, StockWatchJob,
+    normalize_poll_sec_value, parse_yiyuan_url, redact_stock_response, run_stock_watch_check,
+    save_auth, save_poll_sec, stock_fingerprint, stock_watch_file, stock_watch_headers,
+    StockWatchJob,
 };
 use nio_mated::workspace::DaemonWorkspace;
 use nio_store::Store;
@@ -87,7 +88,12 @@ fn job_with(
     env_pairs: &[(&str, &str)],
     sleeps: Option<Arc<Mutex<Vec<u64>>>>,
 ) -> StockWatchJob {
-    let mut job = StockWatchJob::new(root.join("data"), root.join("config.env"), env(env_pairs));
+    let mut job = StockWatchJob::new(
+        root.join("data"),
+        root.join("notices.json"),
+        root.join("config.env"),
+        env(env_pairs),
+    );
     if let Some(sleeps) = sleeps {
         job.sleep = Some(Arc::new(move |ms| {
             sleeps.lock().unwrap().push(ms);
@@ -422,9 +428,9 @@ fn check_reports_in_stock_out_of_stock_unknown_and_errors() {
             .contains("响应无变化"));
         assert_eq!(read_json(&queue).as_array().unwrap().len(), 1);
 
-        // Response change alerts even without a stock transition.
+        // Somebody bought one: still in stock, so nothing new to tell.
         let mut changed = goods_in_stock("换电券 10 次");
-        changed["btnName"] = json!("立即抢购");
+        changed["stock"] = json!(4);
         let transport = MockTransport::new(move |_, _| Ok(ok_body(changed.clone())));
         let state = check_stock_watch_with(&transport, &alert_job, Some("swap"), false)
             .await
@@ -435,7 +441,43 @@ fn check_reports_in_stock_out_of_stock_unknown_and_errors() {
             .as_deref()
             .unwrap()
             .contains("响应有变化"));
-        assert_eq!(read_json(&queue).as_array().unwrap().len(), 2);
+        assert_eq!(read_json(&queue).as_array().unwrap().len(), 1);
+
+        // Neither after a check that failed in between. Sold out and there again is new.
+        let check = async |answer: Result<HttpResponse, String>| {
+            let transport = MockTransport::new(move |_, _| answer.clone());
+            check_stock_watch_with(&transport, &alert_job, Some("swap"), false)
+                .await
+                .unwrap();
+            read_json(&queue).as_array().unwrap().len()
+        };
+        let here = || Ok(ok_body(goods_in_stock("换电券 10 次")));
+        assert_eq!(check(Err("network down".into())).await, 1);
+        assert_eq!(check(here()).await, 1);
+        assert_eq!(check(Ok(ok_body(goods_out_of_stock()))).await, 1);
+        assert_eq!(check(Err("network down".into())).await, 1);
+        assert_eq!(check(here()).await, 2);
+
+        // An answer without the product does not tell, and the same product is not new after it.
+        let untold = || Ok(http_body(200, r#"{"code":0}"#.to_string()));
+        assert_eq!(check(untold()).await, 2);
+        assert_eq!(check(untold()).await, 2);
+        assert_eq!(check(here()).await, 2);
+        // Another product is.
+        let mut other = alert_job.clone();
+        other.env.insert(
+            "NIO_STOCK_WATCH_URL".into(),
+            SWAP_URL.replace("goodsId=g1", "goodsId=g2"),
+        );
+        let transport = MockTransport::new(|_, _| {
+            let mut goods = goods_in_stock("换电券 5 次");
+            goods["goodsId"] = json!("g2");
+            Ok(ok_body(goods))
+        });
+        check_stock_watch_with(&transport, &other, Some("swap"), false)
+            .await
+            .unwrap();
+        assert_eq!(read_json(&queue).as_array().unwrap().len(), 3);
 
         // No goodsMap + no auth -> unknown (未登录); with token -> unknown.
         let transport = MockTransport::new(|_, _| Ok(http_body(200, r#"{"code":0}"#.to_string())));
@@ -695,7 +737,7 @@ fn alert_title_body_variants_and_enqueue_failure_keeps_flags() {
         assert_eq!(queued[0]["title"], "换电券 有货");
         assert_eq!(queued[0]["body"], "监控的商品现在有货了");
 
-        // Non-in_stock alert carries prev alert -> "库存更新" + label body.
+        // Sold out before it was told: nothing is told any more.
         let root2 = temp_root("alerts-out");
         let queue2 = root2.join("desktop.json");
         let transport = MockTransport::new(|_, _| Ok(ok_body(goods_out_of_stock())));
@@ -717,9 +759,16 @@ fn alert_title_body_variants_and_enqueue_failure_keeps_flags() {
             .await
             .unwrap();
         assert!(!state.items[0].alert);
-        let queued = read_json(&queue2);
-        assert_eq!(queued[0]["title"], "换电券 库存更新");
-        assert_eq!(queued[0]["body"], "商品库存不足");
+        assert!(!queue2.exists());
+
+        // Without a desktop shell it waits for the apps that connect.
+        let docker = job_with(&root2, &swap_env(&[]), None);
+        let transport = MockTransport::new(|_, _| Ok(ok_body(goods_in_stock("换电券"))));
+        check_stock_watch_with(&transport, &docker, Some("swap"), false)
+            .await
+            .unwrap();
+        let waiting = read_json(&root2.join("notices.json"));
+        assert_eq!(waiting[0]["title"], "换电券 有货");
 
         // Enqueue failure keeps the alert flag pending.
         let root3 = temp_root("alerts-fail");
@@ -963,6 +1012,8 @@ fn stock_watch_routes_serve_state_check_ack_and_data_file() {
         assert_eq!(body["items"][1]["id"], "drive");
         api_handle.await.unwrap();
         assert_eq!(api_reqs.lock().unwrap().len(), 1);
+        let notices = read_json(&f.base.join("notices.json"));
+        assert_eq!(notices[0]["title"], "换电券 有货");
         let logs = read_json(&f.base.join("fetch-log.json"));
         let logs = logs.as_array().unwrap();
         assert_eq!(logs.len(), 2);
@@ -1331,4 +1382,63 @@ fn fetch_log_detail_truncates_large_raw_response_before_internal_post() {
         reset_stock_triggers();
         drop(_guard);
     });
+}
+
+/// The login of the shop goes along with every check, so nobody else may be asked.
+#[tokio::test]
+async fn a_redirect_is_not_followed() {
+    let _guard = test_lock().lock().await;
+    let (elsewhere, asked, server) = spawn_server(1, |_, _| (200, "{}".to_string())).await;
+    let shop = TcpListener::bind("127.0.0.1:0").await.unwrap();
+    let api_url = format!("http://{}/goodsDetail", shop.local_addr().unwrap());
+    let answer = tokio::spawn(async move {
+        let (mut socket, _) = shop.accept().await.unwrap();
+        read_request(&mut socket).await;
+        let moved = format!(
+            "HTTP/1.1 307 Moved\r\nLocation: {elsewhere}/take\r\nContent-Length: 0\r\nConnection: close\r\n\r\n"
+        );
+        socket.write_all(moved.as_bytes()).await.unwrap();
+    });
+    let root = temp_root("redirect");
+    let login = [
+        ("NIO_STOCK_WATCH_API_URL", api_url.as_str()),
+        ("NIO_STOCK_WATCH_TOKEN", "tok_fake_123"),
+    ];
+    let job = job_with(&root, &swap_env(&login), None);
+    let state = run_stock_watch_check(&job, Some("swap"), false)
+        .await
+        .unwrap();
+    answer.await.unwrap();
+    assert_eq!(state.items[0].status, "error");
+    assert!(asked.lock().unwrap().is_empty());
+    server.abort();
+    std::fs::remove_dir_all(root).unwrap();
+}
+
+/// It is there again during the quiet hours, and then one answer does not name the product.
+#[tokio::test]
+async fn an_alert_of_the_quiet_hours_survives_an_answer_without_the_product() {
+    let _guard = test_lock().lock().await;
+    let root = temp_root("quiet-untold");
+    let queue = root.join("notices.json");
+    let hour = nio_mated::change::now_ms() / 3_600_000 + 8;
+    let (from, to) = ((hour - 1).rem_euclid(24), (hour + 2).rem_euclid(24));
+    let quiet = format!("{from:02}:00-{to:02}:00");
+    let check = async |quiet: &str, answer: HttpResponse| {
+        let job = job_with(&root, &swap_env(&[("NIO_ALERT_QUIET", quiet)]), None);
+        let transport = MockTransport::new(move |_, _| Ok(answer.clone()));
+        let state = check_stock_watch_with(&transport, &job, Some("swap"), false).await;
+        state.unwrap().items[0].alert
+    };
+    let untold = || http_body(200, r#"{"code":0}"#.to_string());
+    check(&quiet, ok_body(goods_out_of_stock())).await;
+    assert!(check(&quiet, ok_body(goods_in_stock("换电券"))).await);
+    assert!(check(&quiet, untold()).await, "still to be told");
+    assert!(!queue.exists());
+    // Not while nobody knows whether it is there.
+    check("", untold()).await;
+    assert!(!queue.exists());
+    assert!(!check("", ok_body(goods_in_stock("换电券"))).await);
+    assert_eq!(read_json(&queue).as_array().unwrap().len(), 1);
+    std::fs::remove_dir_all(root).unwrap();
 }

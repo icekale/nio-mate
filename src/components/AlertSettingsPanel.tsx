@@ -16,7 +16,7 @@ const KINDS = [
   { id: "milestone", label: "每满 1 万公里" },
   { id: "streak", label: "NOP+ 打卡", hint: "已经连续 2 天以上、今天开了车还没用时，傍晚提醒一次" },
   { id: "free_swap", label: "免费换电", hint: "长途中电量低于 40% 时提醒还剩几次" },
-  { id: "stock", label: "库存提醒", hint: "只在 Mac 应用发送" },
+  { id: "stock", label: "库存提醒", hint: "重新有货时提醒，在 Mac 和手机应用里通知，不推送到下面的 Webhook 和 Telegram" },
   { id: "monthly", label: "每月用车月报", hint: "每月 1 日上午 9 点后发送上个月的里程、补能和花费" },
   { id: "rewards", label: "签到与福利结果", hint: "只推送到手机，Mac 应用不弹通知" },
   { id: "backup", label: "自动备份没有成功", hint: "连续一天不成功时提醒，之后每周一次" },

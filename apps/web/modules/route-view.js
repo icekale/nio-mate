@@ -332,8 +332,8 @@ function drawCurves(rows, axis, { label: name, onTime, onKey }) {
   return { node, show };
 }
 
-function shareBar(positions) {
-  const shares = speedShares(positions);
+function shareBar(positions, legs) {
+  const shares = speedShares(positions, legs);
   return shares.length ? make('div', { class: 'speed-shares' }, make('h4', { text: '速度分布' }),
     make('div', { class: 'speed-bar', 'aria-hidden': 'true' }, shares.map(row => make('i', { style: 'background:' + row.color + ';flex-grow:' + row.share }))),
     make('ul', { class: 'speed-list' }, shares.map(row => make('li', {},
@@ -451,10 +451,10 @@ function describe(node, last) {
  * 路线图、图例、曲线、速度分布和数据说明；`positions` 至少两个点。
  * `by` 是路线按什么上色，用过辅助驾驶时可以切换，切换后告诉 `onBy`。
  */
-export function routeView({ positions, samples = [], startAt, endAt, distance, by, onBy }) {
+export function routeView({ positions, samples = [], startAt, endAt, distance, legs, by, onBy }) {
   const measured = positions.some(position => known(position.speed));
   const assisted = usedAssist(positions);
-  const axis = driveAxis(positions, startAt, endAt);
+  const axis = driveAxis(positions, startAt, endAt, legs);
   const rows = positions.length >= 3 ? curveRows(positions, samples) : [];
   // 到每个点时开了多远：轨迹比实际走过的短一点，按总里程折算
   const along = [0];
@@ -519,6 +519,6 @@ export function routeView({ positions, samples = [], startAt, endAt, distance, b
       assisted ? make('div', { class: 'segmented', role: 'group', 'aria-label': '路线颜色' }, choices) : null),
     map.node, legend,
     curves?.node,
-    rows.length ? shareBar(positions) : null,
+    rows.length ? shareBar(positions, legs) : null,
     make('details', { class: 'route-notes' }, make('summary', { text: '数据说明' }), notes.map(text => make('p', { class: 'chart-note', text }))));
 }

@@ -221,23 +221,23 @@ macOS 版发系统通知，Docker 版需要填写推送地址。地址在「设�
 | `NIO_WELFARE_AUTO_COMPENSATE` | `1` 时仅在官方标记可补签时自动补签昨天（会消耗补签卡） |
 | `NIO_WELFARE_AUTO_CLAIM` | `1` 时自动领取明确处于「可领取」状态的福利奖励 |
 | `NIO_WELFARE_AUTO_CLAIM_CENTER` | `1` 时自动领取任务中心（`resource_id=5`）与已加入社群里「已达成未领取」的奖励；领到的盲盒交给自动开盒 |
-| `NIO_WELFARE_AUTO_BROWSE` | `1` 时自动完成可纯上报的任务：文章/视频浏览（按规则等待），以及分享海报、落地页浏览（领取任务后上报对应事件并校验进度；需真实充电/升级/门店扫码的任务不尝试）；奖励仍由领奖开关领取 |
-| `NIO_WELFARE_AUTO_DAILY` | `1` 时自动完成福利广场附加项：惊喜商城 `life_view` 当日打卡（已打卡跳过）、补领本月可领日签卡、确认待发奖励弹窗 |
+| `NIO_WELFARE_AUTO_BROWSE` | `1` 时自动完成可纯上报的任务：文章/视频浏览（按规则等待），以及分享海报、落地页浏览（领取任务后上报对应事件并校验进度；需真实充电/升级/门店扫码的任务不尝试）；蔚来没有算上的隔 6 小时再试，之后间隔逐次加倍，最久 7 天一次；奖励仍由领奖开关领取 |
+| `NIO_WELFARE_AUTO_DAILY` | `1` 时自动完成福利广场附加项：惊喜商城 `life_view` 当日打卡（只在蔚来明确写着今天没打卡时上报，一天最多 3 次，至少隔 3 小时，蔚来算上了才记为完成）、领取日签卡（包括以前几天漏领的）、确认待发奖励弹窗 |
 | `NIO_MYSTERY_BOX_AUTO_OPEN` | `1` 时自动打开福利奖励里的盲盒（默认关闭） |
 | `NIO_MYSTERY_BOX_CHANNEL` | 开盒请求使用的渠道：`Android`（默认）或 `iOS` |
 | `NIO_MYSTERY_BOX_BLACKBOX` | 可选。手工填写的同盾 Black-Box（会过期）；不填时 Mac 端用系统 WebView、Docker 版用纯 Rust 本机画像自动生成 |
 | `NIO_MYSTERY_BOX_APPVER` / `NIO_MYSTERY_BOX_DEVICE_ID` | 可选。额外附带 App 版本与设备号；H5 流程默认不带 |
 | `NIO_LANDING_BOX_AUTO_OPEN` | `1` 时自动打开活动落地页盲盒（批量接口失败时逐个开） |
-| `NIO_GROUP_BOX_AUTO_RECEIVE` / `NIO_GROUP_BOX_LINKS` | `1` 时自动领取群聊盲盒；链接从群聊复制，逗号或换行分隔，也接受 `group_id:instance_id[:plan_id]` |
+| `NIO_GROUP_BOX_AUTO_RECEIVE` / `NIO_GROUP_BOX_LINKS` | `1` 时自动领取群聊盲盒；链接从群聊复制，逗号或换行分隔，也接受 `group_id:instance_id[:plan_id]`；领取失败的 6 小时后再试 |
 | `NIO_ONVO_DAILY_AUTO` | 乐道账号专用。`1` 时每天 9 点后自动刮乐道 APP「每日乐到」的卡并领取奖品，刮卡就算签到。每次检查最多刮一张；乐道拒绝后当天不再尝试 |
 | `NIO_ONVO_AUTO_CLAIM` | 乐道账号专用。`1` 时自动领取乐道福利中心里可领取的奖励，还没有用真实奖励验证 |
 | `NIO_ACTIVITY_AUTO_CHECKIN` / `NIO_ACTIVITY_IDS` | `1` 时对已报名活动自动签到；`NIO_ACTIVITY_IDS` 填活动集合 id（逗号分隔），留空则自动从活动列表里找线上活动 |
 
-盲盒开盒是独立接口 `POST /moat/2001244/n/a/app/interact/mystery_box/open`，请求头必须带 `Black-Box`（同盾设备指纹）。程序从福利任务里找 `award_type=lottery` 的奖励，用它的 `award_id` 作为 `plan_id`，先读 `plan_info` 确认活动进行中且还有剩余次数，再现场生成指纹开盒：Mac 端在隐藏窗口（系统自带的 WebView）里打开活动 H5，加载 `palm.nio.com/static/fm.js` 并以 `window._fmOpt = { partner: "nio", appName: "community-app-h5", fpHost: "https://palm.nio.com" }` 从回调取指纹，每个盲盒换一次新指纹；Docker 版不启动浏览器，使用本机随机种子派生的设备画像在 Rust 里现算字段并取新 `tokenId`；设置了 `NIO_MYSTERY_BOX_BLACKBOX` 时优先使用手工值。Mac 版连接服务器后，指纹由服务器生成；桌面 WebView 失败或超时时自动回退到纯算。乐道「每日乐到」刮卡用同一套指纹机制（`appName=alps-personalized-marketing-h5`，页面在 `app.onvo.cn`），也支持 `NIO_MYSTERY_BOX_BLACKBOX` 手工覆盖。卡券、积分类奖品随后调用 `mystery_box/receive` 发放；实物（`mall` / `car_mall`）仍需在 App 里填写寄件地址。活动已结束或次数用尽时不会发请求；风控类错误换新指纹重试一次，失败后 6 小时内不再尝试同一活动。接口测绘见 [nio-app-activity-survey.md](nio-app-activity-survey.md)。
+盲盒开盒是独立接口 `POST /moat/2001244/n/a/app/interact/mystery_box/open`，请求头必须带 `Black-Box`（同盾设备指纹）。程序从福利任务里找 `award_type=lottery` 的奖励，用它的 `award_id` 作为 `plan_id`，先读 `plan_info` 确认活动进行中且还有剩余次数，再现场生成指纹开盒：Mac 端在隐藏窗口（系统自带的 WebView）里打开活动 H5，加载 `palm.nio.com/static/fm.js` 并以 `window._fmOpt = { partner: "nio", appName: "community-app-h5", fpHost: "https://palm.nio.com" }` 从回调取指纹，每个盲盒换一次新指纹；Docker 版不启动浏览器，使用本机随机种子派生的设备画像在 Rust 里现算字段并取新 `tokenId`；设置了 `NIO_MYSTERY_BOX_BLACKBOX` 时优先使用手工值。Mac 版连接服务器后，指纹由服务器生成；桌面 WebView 失败或超时时自动回退到纯算。乐道「每日乐到」刮卡用同一套指纹机制（`appName=alps-personalized-marketing-h5`，页面在 `app.onvo.cn`），也支持 `NIO_MYSTERY_BOX_BLACKBOX` 手工覆盖。卡券、积分类奖品随后调用 `mystery_box/receive` 发放；实物（`mall` / `car_mall`）仍需在 App 里填写寄件地址。活动已结束或次数用尽时不会发请求；风控类错误换新指纹重试一次，失败后 6 小时内不再尝试同一活动。领到了没打开的盲盒留 7 天（活动还没开始的，从开始那天算起），活动结束才提前放弃。接口测绘见 [nio-app-activity-survey.md](nio-app-activity-survey.md)。
 
 每次福利检查还会只读拉取积分余额、连续签到勋章进度，以及任务中心（`resource_id=5`）和已加入社群的任务列表，显示在「自动任务」面板。
 
-浏览类任务的上报规则由官方配置决定（当前是停留 15 秒且滚到结尾），程序按规则等待后再上报，每个任务最多上报两次。群盲盒没有可用的群消息读取接口，所以需要把群聊里的盲盒链接贴进 `NIO_GROUP_BOX_LINKS`。活动报名需要选场次、票种并填写报名表单，可能占名额或付费，不做自动化，只对已报名活动自动签到。
+浏览类任务的上报规则由官方配置决定（当前是停留 15 秒且滚到结尾），程序按规则等待后再上报。群盲盒没有可用的群消息读取接口，所以需要把群聊里的盲盒链接贴进 `NIO_GROUP_BOX_LINKS`。活动报名需要选场次、票种并填写报名表单，可能占名额或付费，不做自动化，只对已报名活动自动签到。
 
 ### 菜单栏显示
 

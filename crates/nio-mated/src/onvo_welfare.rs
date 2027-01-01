@@ -9,7 +9,7 @@ use crate::welfare::{
     parse_welfare_task, post_welfare_fetch_log, read_welfare_snapshot_of, request_mystery,
     request_welfare, response_items, result_code, write_welfare_snapshot_of, OnvoDaily,
     WelfareAutoState, WelfareJob, WelfareOpenedBox, WelfareResponses, WelfareSnapshot, WelfareTask,
-    CLAIM_RETRY_COOLDOWN_MS, ONVO_TASK_GATEWAY,
+    ONVO_TASK_GATEWAY,
 };
 use nio_auth::Brand;
 use nio_fetch::Transport;
@@ -35,6 +35,8 @@ const NO_FINGERPRINT: &str = "daily-fingerprint";
 struct Report {
     done: Vec<String>,
     errors: Vec<String>,
+    /// What failed in an earlier check and is left alone for now.
+    waiting: Vec<String>,
 }
 
 pub(crate) async fn check<T: Transport>(
@@ -43,6 +45,7 @@ pub(crate) async fn check<T: Transport>(
 ) -> Result<WelfareSnapshot, String> {
     let prior = read_welfare_snapshot_of(&job.account_dir, Brand::Onvo);
     let mut auto = normalize_auto_state(prior.as_ref().and_then(|value| value.get("auto")));
+    auto.forget_old(job.now);
     let mut report = Report::default();
     let mut snapshot = read_tasks(transport, job).await?;
     // First, because a reward can be one more card.
@@ -54,12 +57,13 @@ pub(crate) async fn check<T: Transport>(
     snapshot.daily = daily(transport, job, &mut auto, &mut report).await;
     snapshot.auto = auto;
     report.errors.extend(snapshot.error.take());
-    snapshot.error = (!report.errors.is_empty()).then(|| report.errors.join("；"));
+    let problems = [report.errors.clone(), report.waiting].concat();
+    snapshot.error = (!problems.is_empty()).then(|| problems.join("；"));
     write_welfare_snapshot_of(&job.account_dir, Brand::Onvo, &snapshot)?;
 
-    let result = match snapshot.error {
-        None => "success",
-        Some(_) => "error",
+    let result = match report.errors.is_empty() {
+        true => "success",
+        false => "error",
     };
     let mut parts = vec!["乐道福利".to_string()];
     if let Some(daily) = &snapshot.daily {
@@ -120,10 +124,7 @@ async fn claim<T: Transport>(
         let Some(id) = task.record_id.clone() else {
             continue;
         };
-        let failed = auto.failed_claims.get(&id);
-        if auto.claimed_record_ids.contains(&id)
-            || failed.is_some_and(|at| job.now - at < CLAIM_RETRY_COOLDOWN_MS)
-        {
+        if auto.claimed_record_ids.contains(&id) || auto.waits(&id, job.now, &mut report.waiting) {
             continue;
         }
         let path = "/n/a/csd-task/v2/award/receive?hash_type=sha256";
@@ -134,16 +135,17 @@ async fn claim<T: Transport>(
             Ok(_) => {
                 let reward = Some(&task.reward).filter(|reward| !reward.is_empty());
                 let reward = reward.unwrap_or(title);
-                auto.failed_claims.remove(&id);
+                auto.settled(&id);
                 auto.claimed_record_ids.push(id);
                 report.done.push(format!("领取 {reward}"));
                 notify(job, "乐道福利已领取", &format!("{reward}（{title}）"));
             }
             Err(err) => {
-                auto.failed_claims.insert(id, job.now);
-                report.errors.push(format!("领取 {title}：{err}"));
-                let body = format!("{title}：{err}。可以在乐道 APP 的福利中心里领取。");
-                notify(job, "乐道福利没有领到", &body);
+                let problem = format!("领取 {title}：{err}");
+                if auto.refused(&id, job.now, problem, &mut report.errors) {
+                    let body = format!("{title}：{err}。可以在乐道 APP 的福利中心里领取。");
+                    notify(job, "乐道福利没有领到", &body);
+                }
             }
         }
     }

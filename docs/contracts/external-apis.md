@@ -172,7 +172,7 @@ src/lib/nio-api-errors.ts 的错误类与映射：
   - GET `/n/c/award/v2/square?moc_id=<活动编号>`：`calender[]`（蔚来的拼写）每天一项，含 `date_str`、`is_today`、`card`、`display_status`：`signed_with_card` 已有卡、`card_claimable` 已签到但卡没领（页面写「卡片未送达」「手动领取」）、`signed_no_card` 已签到没有卡、`re_signable` 可补签、`today_unsigned`、`unsigned`、`future`；`today_card_popup` 表示今天的卡还没弹出过
   - POST `/n/a/gameplay/v1/moc/checkin_activity/card/claim`，JSON `{date_str}`：领一天的卡，返回 `status`（`issued` / `already_issued`）和 `card`（`slogan`、`name`、`image`）；真实返回的 `slogan` 是系列名（如「加电风景线海报系列」），不是单张卡的名字
   - POST `/n/a/gameplay/v1/moc/checkin_activity/card/ack`，JSON `{date_str}`：卡片弹窗显示过，之后 APP 不再弹
-  - 同一页的补签 `/n/c/award/v2/re-checkin` 会用掉补签卡，兑换 `/n/a/gameplay/v1/brick/prize/exchange` 会用掉兑换卡，都不在允许的地址里
+  - 同一页的补签 `/n/c/award/v2/re-checkin` 会用掉补签卡，兑换 `/n/a/gameplay/v1/brick/prize/exchange` 会用掉兑换卡，都不在允许的地址里；`moat/10086/n/a/award_cn/checkin/re-checkin` 会不会用掉补签卡不清楚，也不在里面
   - 当天结果单独记在账号目录的 `last-fetch-sign-card.json`，重试间隔和签到相同
 
 ### 3.5 福利中心（scripts/nio-welfare.ts）
@@ -264,6 +264,7 @@ src/lib/nio-api-errors.ts 的错误类与映射：
 - 都是 GET `https://gateway-front-external.nio.com/moat/1100461/api/1/vehicle/{车辆编号}/…`，需要登录授权，参数 `origin_app_id` 和 `token_app_id` 为登录时用的 `1100518`，`account_id` 为用户编号，另有 `lang`、`region`、`hash_type=sha256`，不用签名：
   - `journey_merge/month_journeys?month=YYYY-MM`：当月的行程，取 `journey_id`、`start_time`、`end_time`（秒）、`trip_odometer`，没有耗电。2023 年 12 月以前返回 `invalid_param`（`invalid month`）。APP 里按时间查的 `journey_merge/timing_journeys`（`query_time` 为秒，`query_order=-1` 往前查，`count` 为条数）也没有更早的：2027-01-01 用一辆 2022 年 12 月就有里程的车，查 2023-12-01 以前的 5 条，返回成功但 `detail` 为空。程序没有用它。
   - `journey_merge/{journey_id}`：一段行程，取 `start_soc` / `end_soc`、`start_dump_energy` / `end_dump_energy`（度）、`start_odo`（开始时的里程表）、`trip_odometer`、`trip_eng`（整段用掉的度数）、`dri_eng_pct`（其中行驶占百分之几，其余是空调、座舱和电子设备）、`reg_eng_pct`（回收的电占行驶耗电的百分比）、`rapid_acceleration` / `rapid_deceleration` / `rapid_swerve`（急加速、急减速、急转弯次数），以及 `track[]` 的 `timestamp`、`speed`（km/h）、`power_consumption`（功率，kW，回收时为负）、`np_status`（0 关、1 自适应巡航、2 Pilot、3 高速 NOP+、4 城区 NOP+）和 `latitude` / `longitude`（GCJ-02），约 10 秒一个点。
+    - 在 APP 里合并过的行程 `is_comb` 为 `true`，`atom_trips_size` 为段数，`atom_trips[]` 是 APP「查看原旅程」列出的每一段，取 `start_time`（秒）、`journey_duration_by_minutes`、`end_time`、`trip_odometer` 和 `start_location` / `end_location`（同整条行程）。字段来自蔚来 APP 网页包（2027-01-01，离线包 `feat-202612-appid`）和乐道离线包 10662；自己的约 7,100 段行程 `is_comb` 都是 `false`，没有用真实的合并行程验证。
   - `month_detail?month=YYYY-MM`：月报，取 `daily[]` 的 `date`、`mileage`、`energy`（含停车耗电）。更早的月份也有；当月的 `daily` 是空的，月底之后才有。有些日子的 `energy` 比电池少掉的电多得多（2026-12 实测三辆车共 33 天多出 10 度以上，其中 32 天挨着充电或换电，有的整天没开），原因不明，所以行程读完的月份不用它。
 - 同一服务还有删除、合并行程等接口，登录授权只允许用于上面三个 GET。行程的起终点地址和轨迹存进 `trip_energy` 的 `route`（见 ADR 0025），整个回答压缩后存进 `trip-answers.db`（见 ADR 0037），都只留在本机。
 - 预计到站时间为下单后 2 分钟。取相邻两段行程，前一段结束时间与预计到站时间相差至多 45 分钟，后一段在下单后出发，两段之间停留 0 至 24 小时。按到站时间偏差从小到大依次核对，跳过排队挪车，取第一组读数有效且剩余电量增加至少 3 kWh 的行程。换上更大容量的电池时，SOC 可以下降。结果存在 `vehicle_documents` 的 `swap_readings`，读到可信结果后不再查询。没有读到的，换电后 24 小时内每小时、之后每天再查，14 天后放弃。读取旧档案时，可用本机的 `trip_energy` 补齐缺失或不可信的读数。当月的每日里程每天更新一次。
@@ -345,7 +346,7 @@ src/lib/nio-api-errors.ts 的错误类与映射：
 - 默认商品：`DEFAULT_TARGETS` 中 `swap`（换电券）与 `drive`（驾享券），链接均为 `https://vtravel.link2shops.com/yiyuan/#/detail?activityId=...&goodsId=...&channelId=73b34182aaed4559b56e5504801f557b&platformTp=T0098|T0099`；`NIO_STOCK_WATCH_URL` 可覆盖 `swap` 链接。
 - 查询接口：`POST https://vtravel.link2shops.com/vfuliApi/api/client/ypJyActivity/goodsDetail`，JSON 为 `{activityId, goodsId, channelId, platformTp}`（由商品链接 hash 或 search 解析）；超时 15 秒。请求头：`Content-Type: application/json`、Chrome UA、`Referer: https://vtravel.link2shops.com/yiyuan/`、`Origin: https://vtravel.link2shops.com`、`Cookie`、`token`（若配置）。
 - 认证：`NIO_STOCK_WATCH_COOKIE` 与 `NIO_STOCK_WATCH_TOKEN`。Cookie 构建时删除已有的 `SZCRtoken` 段，再以 `SZCRtoken=<NIO_STOCK_WATCH_TOKEN>` 追加；配置 Token 时同时发送 `token` 头。
-- 判定：响应数字 `code` 必须为 `0`，否则视为错误；在 `goodsMap`（或递归找到的带 `stock`/`stockStatus` 的对象）中，`stock > 0` 或 `stockStatus === 1` 即 `in_stock`；无匹配且未登录为 `unknown`（无法确认（未登录）），无匹配但已登录也为 `unknown`。响应指纹为 `JSON.stringify({id, name, stock, stockStatus, btnName, jumpBtnName, soldOutPrompt})`。`alert` 保持为真直到确认，或在新进入 `in_stock` / 指纹变化时置真。轮询间隔最小 60 秒、默认 300 秒（`NIO_STOCK_WATCH_POLL_SEC`），状态写入 `${dataDir}/stock-watch.json`。
+- 判定：响应数字 `code` 必须为 `0`，否则视为错误；在 `goodsMap`（或递归找到的带 `stock`/`stockStatus` 的对象）中，`stock > 0` 或 `stockStatus === 1` 即 `in_stock`；无匹配且未登录为 `unknown`（无法确认（未登录）），无匹配但已登录也为 `unknown`。响应指纹为 `JSON.stringify({id, name, stock, stockStatus, btnName, jumpBtnName, soldOutPrompt})`。`alert` 只在重新有货时置真，直到送达、确认或又没货；有货时只是数量变化、中间有一次检查失败，都不算。Mac 应用的通知队列没有设置时（Docker 版），提醒写进 `notices.json`，由连接的 Mac 和手机应用取走。请求不跟随跳转，以免把 `token` 交给别的服务器。轮询间隔最小 60 秒、默认 300 秒（`NIO_STOCK_WATCH_POLL_SEC`），状态写入 `${dataDir}/stock-watch.json`。
 
 ### 3.9 第三方：同盾（palm.nio.com）与网易验证码
 

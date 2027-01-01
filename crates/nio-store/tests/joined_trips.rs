@@ -2,6 +2,7 @@
 
 use nio_store::place_names::PlaceName;
 use nio_store::swap_readings::Charge;
+use nio_store::trip_answers::TripAnswers;
 use nio_store::trip_energy::{ListedTrip, TripReading};
 use nio_store::trip_routes::{Pace, TripRoute};
 use nio_store::Store;
@@ -84,6 +85,7 @@ fn save(store: &Store, id: &str, drives: &[Drive], km: f64, kwh: f64) {
     let route = TripRoute::new(&points, name("Home"), name("Far away"));
     let route = route.unwrap().with_pace(&pace);
     store.save_trip_route("p", "v", id, Some(&route)).unwrap();
+    store.split_trip("p", "v", id, None).unwrap();
 }
 
 /// 200 km on the last day of September, 100 km with a short stop two days later, and 300 km the day
@@ -303,7 +305,7 @@ fn legs_this_app_recorded_itself_do_not_count_twice() {
 fn trips_saved_by_an_earlier_version_are_taken_apart_once() {
     let store = fixture("older");
     save(&store, "holiday", &HOLIDAY, 606.0, 180.0);
-    let forget = "UPDATE trip_energy SET reading = json_remove(reading, '$.legs')";
+    let forget = "UPDATE trip_energy SET reading = json_remove(reading, '$.legs', '$.legsFrom')";
     store.connection().execute(forget, []).unwrap();
     let legs = || store.earlier_drives("p", "v").unwrap()[0].legs.len();
     assert_eq!(legs(), 0);
@@ -325,4 +327,120 @@ fn trips_saved_by_an_earlier_version_are_taken_apart_once() {
         .unwrap();
     store.save_trip_route("p", "v", "bare", None).unwrap();
     assert_eq!(store.split_joined_trips().unwrap(), 0);
+}
+
+#[test]
+fn the_trips_nio_names_replace_what_an_earlier_version_made_of_the_stops() {
+    let store = fixture("originals");
+    save(&store, "holiday", &HOLIDAY, 606.0, 180.0);
+    // v2.10.0 to v2.12.2 did not say where the legs come from.
+    let forget = || {
+        let forget = "UPDATE trip_energy SET reading = json_remove(reading, '$.legsFrom')";
+        store.connection().execute(forget, []).unwrap();
+    };
+    let original = |(from, minutes, _, _): &Drive, km: f64, to: &str| {
+        serde_json::json!({
+            "start_time": from / 1000, "journey_duration_by_minutes": minutes, "trip_odometer": km,
+            "start_location": {"province": "江苏省"},
+            "end_location": {"province": "山东省", "city": "济南市", "poi": to},
+        })
+    };
+    let kms = [203.0, 49.0, 52.0, 302.0];
+    let trips = HOLIDAY.iter().zip(kms).zip(["甲", "乙", "丙", "丁"]);
+    // Newest first here; which way NIO sorts them does not matter.
+    let trips: Vec<_> = trips
+        .map(|((drive, km), to)| original(drive, km, to))
+        .rev()
+        .collect();
+    let keep = |trips: &[serde_json::Value]| {
+        let answer = serde_json::json!({"is_comb": true, "atom_trips": trips, "track": [{}]});
+        let kept = TripAnswers::beside(&store).unwrap();
+        let saved = kept.save("p", "v", "holiday", 1, Some(&answer), true, 1, 1);
+        saved.unwrap();
+    };
+    let legs = || {
+        let drive = store.labelled_earlier_drives("p", "v").unwrap().remove(0);
+        let legs = drive.legs.iter();
+        legs.map(|leg| (leg.distance_km, leg.end_address.clone()))
+            .collect::<Vec<_>>()
+    };
+
+    // One of them is missing, so the stops have to do.
+    keep(&trips[1..]);
+    forget();
+    assert_eq!(store.split_joined_trips().unwrap(), 1);
+    let by_stops: Vec<_> = legs().into_iter().map(|(km, _)| km).collect();
+    assert_eq!(by_stops, [202.0, 101.0, 303.0]);
+
+    // The car may be sold by now: this needs neither its account nor NIO.
+    keep(&trips);
+    forget();
+    assert_eq!(store.split_joined_trips().unwrap(), 1);
+    let named = |km: f64, to: &str| (km, Some(format!("山东省济南市{to}")));
+    let last = (302.0, Some("Far away".to_string()));
+    let expected = [
+        named(203.0, "甲"),
+        named(49.0, "乙"),
+        named(52.0, "丙"),
+        last,
+    ];
+    assert_eq!(legs(), expected);
+    assert_eq!(store.split_joined_trips().unwrap(), 0);
+
+    let drive = store.earlier_drives("p", "v").unwrap().remove(0);
+    let kwh: Vec<_> = drive
+        .legs
+        .iter()
+        .map(|leg| leg.energy_kwh.unwrap())
+        .collect();
+    assert_eq!(kwh, [40.0, 10.0, 10.0, 120.0], "by the power on the way");
+    assert_eq!(drive.legs[3].end_at, drive.end_at);
+    assert!((drive.legs[1].end_lat - drive.legs[0].end_lat) * DEGREE_KM > 49.0);
+    // The short stop is one of its own, with the name NIO has for it.
+    let stays = store.earlier_parked("p", "v", START + 9 * DAY).unwrap();
+    let places: Vec<_> = stays.iter().map(|stay| stay.place.as_deref()).collect();
+    let expected = ["山东省济南市甲", "山东省济南市乙", "山东省济南市丙"];
+    assert_eq!(places, expected.map(Some));
+}
+
+#[test]
+fn a_leg_ends_where_the_car_stopped_though_nio_rounds_its_time() {
+    let store = fixture("rounded");
+    // At 120 km/h to the very end, so a minute is 2 km.
+    let drives = [
+        (START, 61, 120.0, 20.0),
+        (START + 80 * MINUTE, 60, 120.0, 20.0),
+    ];
+    save(&store, "short-stop", &drives, 242.0, 48.0);
+    let trips = [
+        (START + 40_000, 60, 122.0),
+        (START + 80 * MINUTE, 60, 120.0),
+    ];
+    let trips = trips.map(|(from, minutes, km)| {
+        serde_json::json!({
+            "start_time": from / 1000, "journey_duration_by_minutes": minutes, "trip_odometer": km,
+        })
+    });
+    let forget = "UPDATE trip_energy SET reading = json_remove(reading, '$.legsFrom')";
+    store.connection().execute(forget, []).unwrap();
+    let answer = serde_json::json!({"is_comb": true, "atom_trips": trips});
+    store
+        .split_trip("p", "v", "short-stop", Some(&answer))
+        .unwrap();
+    let drive = store.earlier_drives("p", "v").unwrap().remove(0);
+    assert_eq!(drive.legs[0].end_at, START + 61 * MINUTE);
+    assert_eq!(drive.legs[0].end_lat, drive.legs[1].start_lat);
+    let stays = store.earlier_parked("p", "v", START + DAY).unwrap();
+    assert_eq!(stays.len(), 1, "the stop of 19 minutes");
+}
+
+#[test]
+fn a_backup_is_restored_though_the_answers_kept_here_are_damaged() {
+    let old = fixture("backup-from");
+    save(&old, "holiday", &HOLIDAY, 606.0, 180.0);
+    let backup = old.export_vehicle("p", "p", "v").unwrap();
+    let new = fixture("backup-to");
+    std::fs::write(new.1.join("trip-answers.db"), "not a database at all").unwrap();
+    new.import_vehicle("p", "p", "v", &backup, None).unwrap();
+    assert_eq!(new.earlier_drives("p", "v").unwrap().len(), 1);
 }

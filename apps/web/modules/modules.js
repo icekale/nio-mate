@@ -1680,7 +1680,7 @@ async function renderDrivesPage(ctx, reset) {
       }
       if (positions.length >= 2) {
         route.replaceChildren(routeView({
-          positions, samples: drive.fromNio ? [] : validPositionsOf(data.positions), startAt: drive.startAt, endAt: drive.endAt, distance: drive.distanceKm,
+          positions, samples: drive.fromNio ? [] : validPositionsOf(data.positions), startAt: drive.startAt, endAt: drive.endAt, distance: drive.distanceKm, legs: drive.legs,
           by: drivesUi.mapBy, onBy: by => { drivesUi.mapBy = by; },
         }));
       } else {
@@ -1764,7 +1764,9 @@ async function renderDrivesPage(ctx, reset) {
           { index: 2, content: formatDurationMin(leg.durationMin) },
           { index: 3, content: formatKwh(leg.energyKwh) },
         ]), true),
-      make('p', { class: 'chart-note', text: '这条行程在蔚来 APP 里合并过。这里按中途停车 30 分钟以上拆开，统计、纪录和旅途都按每一段算。蔚来只给合计，每段的里程和能耗是按轨迹估算的。' }));
+      make('p', { class: 'chart-note', text: '这条行程在蔚来 APP 里合并过，统计、纪录和旅途都按每一段算。' + (drive.legsFrom === 'originals'
+        ? '每段的时间和里程取自 APP 的「查看原旅程」，能耗按轨迹估算。'
+        : '没有读到 APP 的「原旅程」，这里按中途停车 30 分钟以上拆开，每段的里程和能耗是按轨迹估算的。') }));
   }
 
   /** 同一条路线的每一次，与正在看的这次放在一起比。先列最近 5 次，最省的一次总是列出 */

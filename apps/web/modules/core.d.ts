@@ -159,7 +159,7 @@ export function toWorld(lat: number, lng: number): { x: number; y: number };
 export function fromWorld(x: number, y: number): { lat: number; lng: number };
 export function tilesFor(originX: number, originY: number, width: number, height: number, zoom: number): Array<{ x: number; y: number; url: string }>;
 export function metersToPixels(meters: number, lat: number, zoom: number): number;
-export function speedShares(positions: TrackPoint[]): Array<{ color: string; label: string; minutes: number; share: number }>;
+export function speedShares(positions: TrackPoint[], legs?: Array<{ startAt: number; endAt: number }>): Array<{ color: string; label: string; minutes: number; share: number }>;
 export function usedAssist(positions: TrackPoint[]): boolean;
 export function fitView(world: Array<{ x: number; y: number }>, width: number, height: number, pad?: number): { x: number; y: number; zoom: number };
 export function routeColors(positions: TrackPoint[], by?: "speed" | "assist"): {
@@ -168,7 +168,7 @@ export function routeColors(positions: TrackPoint[], by?: "speed" | "assist"): {
 };
 export interface DriveAxis { stretches: Array<{ from: number; to: number }>; at(time: number): number; time(at: number): number }
 export function axisOf(stretches: DriveAxis["stretches"]): DriveAxis;
-export function driveAxis(positions: TrackPoint[], startAt: number, endAt: number): DriveAxis;
+export function driveAxis(positions: TrackPoint[], startAt: number, endAt: number, legs?: Array<{ startAt: number; endAt: number }>): DriveAxis;
 export function nearestIndex(list: Array<{ sampledAt: number }>, time: number): number;
 export function axisTicks(low: number, high: number): number[];
 
