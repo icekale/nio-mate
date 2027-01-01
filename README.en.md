@@ -48,7 +48,7 @@ NIO Mate signs in to your own NIO, ONVO or Firefly account, reads the vehicle st
 - **Statistics**: distance, energy use and costs for the last 12 months, the last 30 days, the last 7 days or by year, compared with a year earlier. Click a bar to see each day of that month. Also how far you typically drive in one trip and what that makes per year. Battery rent is read from NIO bills automatically and counted as a cost together with insurance, and the petrol money saved compared with a petrol car is calculated too. There are also driving habits, assisted driving, trends, a driving calendar, comparisons with the same period, a year in review, achievements and posters.
 - **Notifications**: low battery, car not locked, charging finished, abnormal tyre pressure, vehicle warnings, arriving at or leaving a geofence, parked for too long, low 12 V battery, insurance about to expire and more. Each type can be turned off on its own, and you can set quiet hours.
 - **Rewards**: check-in calendar, daily points check-in, task progress, and stock alerts for swap vouchers and driving service vouchers. Making up missed check-ins, collecting rewards and opening mystery boxes automatically are off by default.
-- **Integrations**: connect to Home Assistant over MQTT, where entities for battery level, doors and windows, charging, position and more appear automatically. Notifications and the monthly driving report can also be pushed to Telegram, Feishu, WeCom, DingTalk or your own webhook. With "AI access" turned on, AI apps that support MCP can read your records, so you can ask in plain words.
+- **Integrations**: connect to Home Assistant, directly or over MQTT. Entities for battery level, doors and windows, charging, position and more appear automatically, and there is a card for your dashboards. Notifications and the monthly driving report can also be pushed to Telegram, Feishu, WeCom, DingTalk or your own webhook. With "AI access" turned on, AI apps that support MCP can read your records, so you can ask in plain words.
 
 What you can see depends on the car model and the rights of the account. Items NIO does not return are shown as "—" or hidden automatically.
 
@@ -254,6 +254,8 @@ Records, routes, configuration and sign-in details are all stored on your own de
 
 With "AI access" turned on, an AI app that has the key reads your records and sends what it reads to the company that runs it, including the time and distance of every trip and what you paid. Places need a {{SECRET_nf42rzma}}. This is off by default, and NIO Mate itself does not connect to any AI service.
 
+With Home Assistant access turned on, the Home Assistant that has the key reads the status of your cars, including their position unless you turn that off. This is off by default.
+
 Sign-ins expire, and you then have to sign in again. Existing records are not affected. Automatic check-in, collecting rewards and similar functions submit requests to NIO with your account. Decide for yourself whether to turn them on.
 
 ## More information
@@ -323,6 +325,8 @@ The development server forwards `/api` and `/data` to `http://localhost:17861`. 
 
 ### Unreleased
 
+- **Home Assistant without MQTT**: for the Docker version, make a key under Settings → Sync & settings → Home Assistant and enter it in the [NIO Mate integration](https://github.com/icekale/ha-nio-mate/blob/main/README.en.md) of Home Assistant. Every car then has its battery level, range, doors and windows, tyre pressure, position and picture there. The integration brings a card that looks like the widget of the Mac app. Tap it to see everything about the car. Home Assistant can only read, and NIO gets no extra requests. The Mac app still uses MQTT, and the card works there too.
+- **More in MQTT**: tyre pressure and temperature, range achieved, the time the battery will be full, and the picture of the car. Icons and decimals were tidied up as well. If you are connected already, restart Home Assistant once to see the new decimals.
 - **Adding an account no longer leaves the page**: in the web version, "Add account" and "Sign in again" open a window over the current page, and closing it takes you back to where you were. The Mac app does the same. Before the first sign-in, the sign-in page is unchanged.
 - **"My accounts" rearranged**: wide screens have two columns, with the car brand accounts and their cars on the left and your own account and the household members on the right. "Sign out of the dashboard" moved to your own account. "Check sign-in" and "Read the cars again" are now one button, "Check sign-in and cars".
 - **"Vehicle details" is now part of the overview**: most of the two pages was the same, so now there is one. Lock, doors and windows, tyre pressure, temperature, warnings and odometer are in one row, and anything that needs attention is yellow and says which door or tyre it is. Below the car name you see where it is parked and for how long, and while charging the power and when it will be full. What only the details page had is in "Full status" at the bottom of the overview. The ranges are called "CLTC" and "estimated" everywhere on the page; the two pages used to name them differently. Your own car photos are now shown in the overview.
