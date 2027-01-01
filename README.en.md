@@ -369,6 +369,7 @@ The development server forwards `/api` and `/data` to `http://localhost:17861`. 
 
 **Fixed**
 
+- **"Battery low" can be read in the Mac app with the ONVO and Firefly colours**: the text used to be dark red and blended into the background.
 - **The first day with trips no longer counts too few kilometres**: if NIO only kept the trips of the second half of that day, the distance of the first half now counts for the day and the month as well.
 - **A software update no longer adds a battery swap**: in the moment the new software is in, NIO reports the same state as during a swap, so every update used to add a "swap" without an order to the swap count and the timeline. Those are removed automatically after updating. Swaps with an order are not affected.
 - **Posters name the right brand**: posters for ONVO and Firefly used to say "NIO owner" too.

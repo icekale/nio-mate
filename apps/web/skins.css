@@ -148,6 +148,8 @@
 [data-skin=onvo] #groups a[aria-current] { color: var(--k-accent); }
 [data-skin=onvo] #tabs a[aria-current]::after { background: #ff3d00; }
 [data-skin=onvo] :is(.stage, .toolbar, .vehicle-scene) { --text: #fff; --text-2: #fff; --ink-muted: #ffe9dd; --error: #ffe08f; --track: rgb(255 255 255 / 32%); --stroke: rgb(255 255 255 / 32%); --brand: #fff; --brand-ink: #fff; --charge: #fff; --hover: rgb(255 255 255 / 18%); --focus: #fff; color: #fff; }
+/* Mac 窗口顶上那张卡片里，停车地点和「电量偏低」也要在深色底上看得清 */
+:is([data-skin=onvo], [data-skin=firefly]) .vehicle-scene { --blue: #fff; --red-text: var(--error); }
 /* 字留在深红的墙上，屏幕再宽也不压到浅色的墙 */
 [data-skin=onvo] .hero-copy > * { max-width: 340px; }
 [data-skin=onvo] #dashboard #verify { padding-inline: 20px; border-radius: 99px; background: #fff; color: var(--k-ink); }
@@ -202,7 +204,7 @@
 /* ---------- 选皮肤 ---------- */
 .skin-options { display: flex; flex-wrap: wrap; gap: 12px; margin: 0 0 22px; padding: 0; border: 0; }
 .skin-options legend { margin-bottom: 10px; padding: 0; font-weight: 600; }
-.skin-options label { position: relative; display: grid; gap: 7px; width: 132px; font-size: 13px; text-align: center; cursor: pointer; }
+.skin-options label { position: relative; display: grid; gap: 7px; width: 132px; font-size: var(--size-text); text-align: center; cursor: pointer; }
 .workspace .skin-options input { position: absolute; width: 1px; height: 1px; opacity: 0; }
 .skin-preview { position: relative; display: block; height: 82px; overflow: hidden; border-radius: 14px; background: linear-gradient(174deg, #dce8ef, #f5f8fa 60%, #fff 60%); box-shadow: inset 0 0 0 1px var(--stroke-strong); }
 .skin-options input:checked + .skin-preview { outline: 2px solid var(--blue); outline-offset: 2px; }

@@ -1,5 +1,4 @@
 #startup { min-height: 100svh; display: grid; place-items: center; }
-#dashboard { font-variant-numeric: tabular-nums; }
 .wrap { width: min(calc(100% - 2 * var(--gutter)), var(--page-width)); margin-inline: auto; }
 #dashboard svg { width: 22px; height: 22px; fill: none; stroke: currentColor; stroke-width: 1.65; stroke-linecap: round; stroke-linejoin: round; }
 #dashboard button:not(.primary) { display: inline-flex; align-items: center; justify-content: center; gap: var(--gap-s); font-weight: 500; color: var(--text); }
@@ -49,7 +48,7 @@ html:has(#dashboard:not([hidden], .in-section)) { overscroll-behavior-y: none; }
 html:has(#car-sheet[open]) { overflow: hidden; }
 .stage { display: grid; grid-template-columns: minmax(310px, 32%) minmax(0, 1fr); align-items: center; min-height: 325px; padding-block: var(--gap-2xl) var(--gap-l); }
 .hero-copy { padding-left: var(--gap-s); min-width: 0; }
-.hero-copy h1 { margin-bottom: var(--gap-xs); font-size: var(--title-size); letter-spacing: -.01em; overflow-wrap: anywhere; }
+.hero-copy h1 { margin-bottom: var(--gap-xs); font-size: var(--title-size); overflow-wrap: anywhere; }
 .hero-copy p, .toolbar p { color: var(--ink-muted); }
 #drive-state { font-size: var(--body-size); }
 #drive-state { min-height: 1.8em; }
@@ -121,7 +120,7 @@ body:has(#dashboard:not([hidden]) #all-status-toggle[aria-expanded=true]) > .sit
 #dashboard #car-list div { flex-wrap: wrap; justify-content: flex-start; align-items: center; align-content: center; gap: 2px var(--gap-s); min-height: 47px; padding-block: 4px; }
 #car-list dt { min-width: 2.9em; color: var(--text); font-size: .9375rem; font-weight: 500; }
 #car-list dd { margin-left: auto; white-space: nowrap; }
-#car-list .plan-tag { flex: none; padding: 1px 9px; border-radius: 99px; background: rgb(13 25 42 / 5%); color: var(--secondary); font-size: 12px; font-weight: 600; }
+#car-list .plan-tag { flex: none; padding: 1px 9px; border-radius: 99px; background: rgb(13 25 42 / 5%); color: var(--secondary); font-size: var(--size-small); font-weight: 600; }
 #car-list [data-tone=now] { background: #b45309; color: #fff; }
 #car-list [data-tone=next] { background: none; box-shadow: inset 0 0 0 1px #b45309; color: var(--text); }
 #car-list [data-tone=charging] { background: var(--soft-accent); color: var(--brand-ink); }
@@ -163,7 +162,7 @@ body:has(#dashboard:not([hidden]) #all-status-toggle[aria-expanded=true]) > .sit
   .gauges small { font-size: 1rem; }
   #battery { margin-top: var(--gap-m); }
   .toolbar { padding: 0 0 var(--gap-s); }
-  .toolbar p { font-size: .75rem; }
+  .toolbar p { font-size: var(--size-small); }
   .instruments { grid-template-columns: 1fr; gap: var(--gap-xl); padding: var(--gap-xl) 0; }
   #dashboard h2 { font-size: 1.125rem; }
   /* 手机上先看该充哪辆 */

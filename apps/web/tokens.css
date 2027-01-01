@@ -1,5 +1,7 @@
 /* 网页外壳、modules/ 页面、React 页面和 Mac 窗口共用的变量。
-   字号以 11、12、13、14、15、18、22、28 为主，更大的留给电量等主要读数；字重只用 400、500、600。 */
+   小字号只用 --size-* 三级，不写死数值；往上是 15、16、18、22、28，更大的留给电量等主要读数。字重只用 400、500、600。
+   数字默认按自然宽度排，句子和大读数才紧凑；只有上下对齐的表格和时间列才用 tabular-nums。
+   负字距只给大数字，中文标题不用。 */
 :root {
   --brand: #00bebe; /* bg_brand_default */
   --brand-pressed: #0e999e; /* bg_brand_press */
@@ -39,26 +41,32 @@
   --page-width: 1280px;
   --gutter: 6%;
   --title-size: 2.25rem;
-  --label-size: .8125rem;
+  --size-tiny: .75rem; /* 图表刻度、角标 */
+  --size-small: .8125rem; /* 说明、标签 */
+  --size-text: .875rem; /* 列表、控件、正文 */
+  --label-size: var(--size-small);
   --metric-size: 3rem;
   --press-ease: cubic-bezier(.23, 1, .32, 1);
   /* 只用系统自带的字体，不引用没有随附的字体 */
   --font: -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, 'PingFang SC', 'Microsoft YaHei UI', 'Microsoft YaHei', 'Noto Sans SC', sans-serif;
   --mono: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
   --body-size: .9375rem;
-  --caption-size: .875rem;
-  --card-title-size: .9375rem;
+  --caption-size: var(--size-text);
+  --card-title-size: 1rem;
   --heading-size: 1.75rem;
 }
 /* 手指操作时控件要够大 */
 @media (max-width: 760px), (pointer: coarse) { :root { --control-height: 44px; } }
 @media (max-width: 1100px) { :root { --gutter: 4%; } }
 
+body { text-wrap: pretty; } /* 最后一行不会只剩一两个字 */
+table, input[type=number] { font-variant-numeric: tabular-nums; }
+
 /* 导入以前的记录，两端的首页都有。Mac 窗口和 React 页面有自己的卡片颜色 */
-.import-card { padding: 16px 18px; border: 1px solid var(--stroke, var(--divider)); border-radius: var(--radius-card); background: var(--card, var(--surface)); color: var(--text); font-size: 13px; line-height: 1.5; }
+.import-card { padding: 16px 18px; border: 1px solid var(--stroke, var(--divider)); border-radius: var(--radius-card); background: var(--card, var(--surface)); color: var(--text); font-size: var(--size-text); line-height: 1.5; }
 .import-card header { display: flex; flex-wrap: wrap; justify-content: space-between; gap: 2px 16px; }
 .import-card h2 { margin: 0; font-size: var(--card-title-size); font-weight: 600; }
-.import-card :is(header span, p, li span) { color: var(--muted, var(--secondary)); font-variant-numeric: tabular-nums; }
+.import-card :is(header span, p, li span) { color: var(--muted, var(--secondary)); }
 .import-card p { margin: 2px 0 10px; }
 .import-card ol { margin: 0; padding: 0; list-style: none; }
 .import-card li { display: flex; flex-wrap: wrap; justify-content: space-between; gap: 2px 16px; padding: 7px 0; border-top: 1px solid var(--stroke, var(--divider)); }
@@ -70,14 +78,14 @@
 /* 网页版的页脚。内容不满一屏时也在最下面。 */
 body:has(> .site-footer) { display: flex; flex-direction: column; min-height: 100dvh; }
 body:has(> .site-footer) > main { flex: 1 0 auto; width: 100%; }
-.site-footer { flex: none; color: var(--secondary); font: 400 13px/1.5 var(--font); text-align: left; }
+.site-footer { flex: none; color: var(--secondary); font: 400 var(--size-small)/1.5 var(--font); text-align: left; }
 .site-footer > div { display: flex; align-items: center; gap: 20px; width: min(calc(100% - 2 * var(--gutter)), var(--page-width)); margin-inline: auto; padding-block: 14px max(14px, env(safe-area-inset-bottom)); border-top: 1px solid var(--divider); }
 .site-footer a { display: inline-flex; align-items: center; gap: 7px; min-height: var(--control-height); color: inherit; text-decoration: none; white-space: nowrap; }
 .site-footer svg { flex: none; width: 16px; height: 16px; fill: currentColor; }
 .site-footer .site-name { margin-right: auto; gap: 8px; color: var(--text); font-weight: 600; }
 .site-name svg { width: 22px; height: 20px; fill: none; stroke: currentColor; stroke-width: 7; stroke-linecap: round; stroke-linejoin: round; }
 .site-name circle { fill: #e88a00; stroke: none; }
-.site-version { padding: 1px 8px; border-radius: 99px; background: var(--soft-accent); color: var(--brand-ink); font-size: 12px; font-weight: 500; font-variant-numeric: tabular-nums; }
+.site-version { padding: 1px 8px; border-radius: 99px; background: var(--soft-accent); color: var(--brand-ink); font-size: var(--size-small); font-weight: 500; }
 .site-version:empty { display: none; }
 .site-footer a:focus-visible { outline: 2px solid var(--focus); outline-offset: 3px; border-radius: 4px; }
 @media (hover: hover) and (pointer: fine) { .site-footer a:hover { color: var(--brand-ink); } }
@@ -101,6 +109,6 @@ body:has(> .site-footer) > main { flex: 1 0 auto; width: 100%; }
 .own-photo.several { cursor: grab; touch-action: pan-y; }
 .own-photo.several:active { cursor: grabbing; }
 .own-angles { display: flex; width: fit-content; max-width: 100%; gap: 2px; margin: 2px auto 8px; padding: 3px; border-radius: 99px; background: color-mix(in srgb, var(--card, var(--surface)) 72%, transparent); }
-#dashboard .own-angles button, .own-angles button { min-height: 28px; padding: 0 11px; border: 0; border-radius: 99px; background: none; color: var(--muted, var(--secondary)); font: inherit; font-size: 12px; }
+#dashboard .own-angles button, .own-angles button { min-height: 28px; padding: 0 11px; border: 0; border-radius: 99px; background: none; color: var(--muted, var(--secondary)); font: inherit; font-size: var(--size-small); }
 #dashboard .own-angles button[aria-pressed=true], .own-angles button[aria-pressed=true] { background: var(--soft-accent); color: var(--brand-ink); font-weight: 600; }
 @media (max-width: 760px), (pointer: coarse) { #dashboard .own-angles button, .own-angles button { min-height: 36px; } }
