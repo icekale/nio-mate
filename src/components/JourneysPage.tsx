@@ -70,7 +70,7 @@ export function JourneysPage({ stamp }: { stamp: unknown }) {
   const { data: read, error } = useLoaded(load, stamp, version);
   /** 刚保存的；保存以后才开始的读取里才有它。没有读到时，下一次修改要接着它，不然会把它删掉 */
   const [saved, setSaved] = useState<{ at: number; journeys: Journey[] } | null>(null);
-  const data = useMemo(() => read && saved && read.began <= saved.at ? { ...read, journeys: saved.journeys } : read, [read, saved]);
+  const data = useMemo(() => read && saved && read.began < saved.at ? { ...read, journeys: saved.journeys } : read, [read, saved]);
   const [selected, setSelected] = useState<string | null>(null);
   const [listAll, setListAll] = useState(false);
   const [draft, setDraft] = useState<Journey | null>(null);

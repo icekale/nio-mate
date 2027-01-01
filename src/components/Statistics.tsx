@@ -61,7 +61,7 @@ export function Statistics({ vehicles, began, reload }: { vehicles: VehicleEntry
   const current = vehicles.find(vehicle => vehicle.selected);
   /** 刚保存的固定支出和油耗；保存以后才开始的读取里才有。没有读到时，下一次修改要接着它，不然会把它删掉 */
   const [saved, setSaved] = useState<{ at: number; costs: FixedCostList } | null>(null);
-  const costs = saved && began <= saved.at ? saved.costs : current?.statistics.fixedCosts;
+  const costs = saved && began < saved.at ? saved.costs : current?.statistics.fixedCosts;
   const keep = (next: FixedCostList) => {
     const bills = costs?.costs.filter(cost => cost.bill) ?? [];
     setSaved({ at: performance.now(), costs: { ...next, costs: [...next.costs.filter(cost => !cost.bill), ...bills] } });

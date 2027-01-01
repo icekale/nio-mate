@@ -14,6 +14,8 @@ test("没有订单和读不到订单不一样：读不到时报错，页面才�
   answer(async () => new Response("{}", { status: 404 }));
   assert.equal(await fetchChangeData(), null);
   assert.deepEqual(await fetchMaintenance(), []);
+  answer(async () => new Response("{}", { status: 401 }));
+  assert.deepEqual(await fetchMaintenance(), [], "还没有登录");
   answer(async () => new Response("{}", { status: 502 }));
   await assert.rejects(fetchChangeData(), /无法读取服务订单 \(502\)/);
   await assert.rejects(fetchMaintenance(), /无法读取维保记录 \(502\)/);

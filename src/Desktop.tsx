@@ -141,7 +141,7 @@ export default function Desktop() {
   const shown = useRef("");
   shown.current = keyOf(account);
   showCar(shown.current);
-  useEffect(() => { if (page !== "sync") setPanel(null); }, [page]);
+  useEffect(() => { setFailed(""); if (page !== "sync") setPanel(null); }, [page]);
   // 离开「应用更新」时也重读一次，那里可能刚查到新版本
   useEffect(() => { loadAppUpdate().then(update => { setNewVersion(update.latest?.version ?? ""); setFeedback(feedbackUrl(update.app, update.current)); }, () => {}); }, [page, revision]);
   const activeCar = account?.cars.find(car => car.id === account.vehicleId);
@@ -154,6 +154,8 @@ export default function Desktop() {
     lookBack(car?.lastAt ?? 0);
     setCompanionKey(car?.key ?? "");
   }, []);
+  /** 上次没有读到 */
+  const missed = useRef(false);
   // Swap the account and its sample together so a vehicle switch never shows an empty page.
   const load = useCallback(async (selection?: AccountStatus) => {
     /** 换了车，它的数据还没有读到：上一辆的不能留着 */
@@ -168,6 +170,9 @@ export default function Desktop() {
           keepLevel(next.access?.level);
           if (keyOf(next) !== shown.current) forget();
           setAccount(next);
+          setUnread("");
+          if (missed.current) setRevision(value => value + 1);
+          missed.current = false;
           return;
         }
         // 隐藏了，或又回到账号里
@@ -185,6 +190,7 @@ export default function Desktop() {
       setOrderMeta(orders);
       setRevision(value => value + 1);
       setUnread("");
+      missed.current = false;
     } catch (err) {
       if (id !== request.current) return;
       // 车已经换了，只是它的数据没有读到
@@ -194,6 +200,7 @@ export default function Desktop() {
         forget();
       }
       setUnread(String(err instanceof Error ? err.message : err || "无法读取车辆"));
+      missed.current = true;
     }
   }, [look]);
   const leaveCompanion = useCallback(() => {
@@ -207,7 +214,8 @@ export default function Desktop() {
     setFailed("");
     try { await refreshAction.run(); }
     catch (err) { setFailed(err instanceof Error ? err.message : "同步失败"); }
-    finally { await load(); setBusy(false); }
+    // 连内容也读不到时，只写那一句，恢复后它自己会消失
+    finally { await load(); if (missed.current) setFailed(""); setBusy(false); }
   }, [load, refreshAction, canRefresh]);
   useEffect(() => {
     void load();
