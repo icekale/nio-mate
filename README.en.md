@@ -34,6 +34,9 @@
 
 NIO Mate signs in to your own NIO, ONVO or Firefly account, reads the vehicle status at regular intervals, and turns it into trip, charging, cost and battery records on your own machine. You can sign in to several accounts at once. All cars are in one list, and every one of them is recorded. It only reads the vehicle status and has no functions for controlling the car remotely.
 
+> [!NOTE]
+> So far it only works with accounts registered in China. If you own a NIO in the EU and would like to help test a European version, please [get in touch](https://niomate.net/en/feedback.html).
+
 ## What it does
 
 - **Vehicle status**: battery level, range, doors and windows, lock, tyre pressure, temperature and software version. Anything unlocked, left open or with the wrong tyre pressure is marked.
