@@ -33,6 +33,8 @@ const AT_ONCE: usize = 500;
 /// The trips NIO names may miss this much of the whole, or this part of it.
 const MISSING_KM: f64 = 1.0;
 const MISSING_PART: f64 = 0.01;
+/// How long a trip took comes in whole minutes.
+const ROUNDED_MS: i64 = 30_000;
 
 /// One drive of a joined trip. The energy is shared out by the power along the track, and so is the
 /// distance by its length when NIO does not name the trips.
@@ -149,11 +151,21 @@ fn used_after(points: &[(i64, f64, f64)], pace: &[Pace], index: usize) -> f64 {
 }
 
 /// The track only says where each of them began and ended, and what it used.
-fn legs_from(originals: Vec<Original>, route: &TripRoute, kwh: f64) -> Vec<Leg> {
+fn legs_from(mut originals: Vec<Original>, route: &TripRoute, kwh: f64) -> Vec<Leg> {
     let (points, pace) = (route.points(), route.pace());
     let Some(last_point) = points.len().checked_sub(1) else {
         return Vec::new();
     };
+    // Where the car stopped is the last point, and the end may have been rounded down to before it.
+    for index in 0..originals.len() {
+        let next = originals
+            .get(index + 1)
+            .map_or(i64::MAX, |next| next.start_at);
+        let trip = &mut originals[index];
+        let until = (trip.end_at + ROUNDED_MS).min(next - 1);
+        let last = points[..points.partition_point(|point| point.0 <= until)].last();
+        trip.end_at = trip.end_at.max(last.map_or(0, |point| point.0));
+    }
     let spans = originals.iter().map(|trip| {
         let from = points.partition_point(|point| point.0 < trip.start_at);
         let to = points.partition_point(|point| point.0 <= trip.end_at);
