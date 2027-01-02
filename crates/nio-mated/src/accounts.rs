@@ -2,7 +2,7 @@
 //! there is one file for all of them. Only the switches that act in the name of an account are kept
 //! apart for each.
 
-use crate::workspace::{env_text, parse_env_file};
+use crate::env_file::{env_text, parse_env_file};
 use crate::DaemonConfig;
 use nio_api::AppState;
 use nio_auth::{Brand, SavedLogin};
@@ -154,13 +154,13 @@ impl Switches {
                 .collect();
             updates.retain(|key, _| !is_account_key(key));
             if !switches.is_empty() {
-                crate::workspace::update_env_file(own, &switches)?;
+                crate::env_file::update_env_file(own, &switches)?;
             }
         }
         if updates.is_empty() {
             return Ok(());
         }
-        crate::workspace::update_env_file(&self.shared, &updates)
+        crate::env_file::update_env_file(&self.shared, &updates)
     }
 }
 

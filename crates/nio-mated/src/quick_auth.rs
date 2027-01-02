@@ -505,7 +505,7 @@ fn month_key(ms: i64) -> String {
 // ---------------------------------------------------------------- env handling
 
 fn read_env(env_file: &Path) -> Map<String, Value> {
-    crate::workspace::parse_env_file(&crate::workspace::env_text(env_file))
+    crate::env_file::parse_env_file(&crate::env_file::env_text(env_file))
 }
 
 fn save_env(env_file: &Path, updates: BTreeMap<String, String>) -> Result<(), String> {
@@ -513,7 +513,7 @@ fn save_env(env_file: &Path, updates: BTreeMap<String, String>) -> Result<(), St
         return Ok(());
     }
     let updates = updates.into_iter().map(|(k, v)| (k, Value::String(v)));
-    crate::workspace::update_env_file(env_file, &updates.collect())
+    crate::env_file::update_env_file(env_file, &updates.collect())
 }
 
 fn checkin_token_set(current: &Map<String, Value>) -> bool {

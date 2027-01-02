@@ -1,9 +1,14 @@
+//! What a refused request means for the owner: paste a new address, sign in again, or wait.
+
 use serde_json::Value;
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum NioErrorKind {
+    /// NIO does not accept the signature of the address.
     Sign,
+    /// The login or the token no longer counts.
     Auth,
+    /// Anything else; the next attempt may well work.
     Generic,
 }
 
@@ -39,147 +44,78 @@ impl std::fmt::Display for NioError {
 
 impl std::error::Error for NioError {}
 
-fn field<'a>(payload: Option<&'a Value>, key: &str) -> Option<&'a Value> {
-    payload.and_then(|p| p.as_object()).and_then(|o| o.get(key))
-}
-
-fn js_string(value: Option<&Value>) -> String {
-    match value {
-        None | Some(Value::Null) => String::new(),
-        Some(Value::String(s)) => s.clone(),
-        Some(Value::Bool(b)) => b.to_string(),
-        Some(Value::Number(n)) => n.to_string(),
-        Some(_) => String::new(),
-    }
-}
-
-fn coalesce_string(payload: Option<&Value>, keys: &[&str]) -> String {
-    for key in keys {
-        if let Some(value) = field(payload, key) {
-            if !value.is_null() {
-                return js_string(Some(value));
-            }
-        }
-    }
-    String::new()
-}
-
-pub fn classify_vehicle_api_failure(payload: Option<&Value>, http_status: u16) -> NioError {
-    let code = coalesce_string(payload, &["result_code", "resultCode"]);
-    let desc = {
-        let first = coalesce_string(payload, &["display_msg"]);
-        if !first.is_empty() {
-            first
-        } else {
-            let second = coalesce_string(payload, &["message"]);
-            if !second.is_empty() {
-                second
-            } else {
-                let third = coalesce_string(payload, &["debug_msg"]);
-                if !third.is_empty() {
-                    third
-                } else {
-                    let fourth = coalesce_string(payload, &["result_desc"]);
-                    if !fourth.is_empty() {
-                        fourth
-                    } else {
-                        code.clone()
-                    }
-                }
-            }
-        }
-    };
-
-    if code == "sign_failed" || code.to_lowercase().contains("sign") {
-        let shown = if code.is_empty() {
-            "sign_failed".to_string()
-        } else {
-            code
-        };
-        return NioError::sign(format!(
-            "签名被拒绝（{shown}）：打开「更新 Token」，选中失效的那条，把完整地址贴在上面。"
-        ));
-    }
-    let blob = format!("{code} {desc}").to_lowercase();
-    if http_status == 401
-        || http_status == 403
-        || blob.contains("auth")
-        || blob.contains("token")
-        || blob.contains("login")
-        || blob.contains("unauthor")
-    {
-        let suffix = if code.is_empty() {
-            String::new()
-        } else {
-            format!(" · {code}")
-        };
-        return NioError::auth(format!(
-            "Token 被拒绝（HTTP {http_status}{suffix}）：请在「数据同步」重新登录或更新 Token。"
-        ));
-    }
-    let shown = if !desc.is_empty() {
-        desc
-    } else if !code.is_empty() {
-        code
-    } else {
-        http_status.to_string()
-    };
-    NioError::generic(format!("车辆 API 失败: {shown}"))
-}
-
-pub fn classify_change_api_failure(payload: Option<&Value>, http_status: u16) -> NioError {
-    let code = coalesce_string(payload, &["resultCode", "result_code"]);
-    let msg = coalesce_string(payload, &["resultMsg", "result_desc", "debug_msg"]);
-    if code == "0000" || code == "success" {
-        return NioError::generic("换电接口不应在此分类");
-    }
-    let blob = format!("{code} {msg}").to_lowercase();
-    if http_status == 401
-        || http_status == 403
-        || blob.contains("auth")
-        || blob.contains("token")
-        || blob.contains("login")
-        || blob.contains("unauthor")
-        || msg.contains("用户名不能为空")
-    {
-        let shown = if !msg.is_empty() {
-            msg
-        } else if !code.is_empty() {
-            code
-        } else {
-            http_status.to_string()
-        };
-        return NioError::auth(format!(
-            "换电 Token 无效（{shown}）。请在「数据同步」重新登录或更新换电 Token。"
-        ));
-    }
-    let shown = if !msg.is_empty() {
-        msg
-    } else if !code.is_empty() {
-        code
-    } else {
-        http_status.to_string()
-    };
-    NioError::generic(format!("换电接口失败: {shown}"))
-}
-
-pub fn error_kind_label(kind: Option<NioErrorKind>) -> &'static str {
-    match kind {
-        Some(NioErrorKind::Sign) => "签名错误",
-        Some(NioErrorKind::Auth) => "Token 错误",
-        _ => "拉取错误",
-    }
-}
-
-pub fn error_kind_hint(kind: Option<NioErrorKind>) -> Option<&'static str> {
-    match kind {
-        Some(NioErrorKind::Sign) => Some("打开「更新 Token」，选中失效的那条，完整地址贴在上面。"),
-        Some(NioErrorKind::Auth) => Some("请在「数据同步」重新登录或更新 Token。"),
+/// The first of these fields that says something. Codes come as text or as numbers.
+fn said(answer: Option<&Value>, fields: &[&str]) -> String {
+    let text = |field: &&str| match answer?.get(field)? {
+        Value::String(text) => Some(text.clone()),
+        value @ (Value::Number(_) | Value::Bool(_)) => Some(value.to_string()),
         _ => None,
+    };
+    let mut texts = fields.iter().filter_map(text);
+    texts.find(|text| !text.is_empty()).unwrap_or_default()
+}
+
+/// NIO has many codes for a login that no longer counts, and some answers only say so in words.
+fn login_refused(http_status: u16, words: [&str; 2]) -> bool {
+    let named = |text: &str| {
+        let text = text.to_lowercase();
+        ["auth", "token", "login"]
+            .iter()
+            .any(|word| text.contains(word))
+    };
+    matches!(http_status, 401 | 403) || words.into_iter().any(named)
+}
+
+/// The most telling of these, or the HTTP status when NIO gave no reason.
+fn reason(words: [String; 2], http_status: u16) -> String {
+    let mut words = words.into_iter().filter(|word| !word.is_empty());
+    words.next().unwrap_or_else(|| http_status.to_string())
+}
+
+/// For the vehicle status, trips and the list of cars.
+pub fn classify_vehicle_api_failure(answer: Option<&Value>, http_status: u16) -> NioError {
+    let code = said(answer, &["result_code", "resultCode"]);
+    let words = said(
+        answer,
+        &["display_msg", "message", "debug_msg", "result_desc"],
+    );
+    if code.to_lowercase().contains("sign") {
+        return NioError::sign(format!(
+            "蔚来不接受这个地址的签名（{code}）。手动填写的地址过期了，请在「设置 → 同步与设置 → 高级」里换成新的。"
+        ));
+    }
+    if login_refused(http_status, [&code, &words]) {
+        let code = match code.as_str() {
+            "" => code,
+            _ => format!(" · {code}"),
+        };
+        return NioError::auth(format!(
+            "登录已失效（HTTP {http_status}{code}）。请重新登录；手动填写 Token 的，请在「设置 → 同步与设置 → 高级」里换成新的。"
+        ));
+    }
+    NioError::generic(format!(
+        "没有读到车况：{}",
+        reason([words, code], http_status)
+    ))
+}
+
+/// For swaps and service orders, which name their fields differently.
+pub fn classify_change_api_failure(answer: Option<&Value>, http_status: u16) -> NioError {
+    let code = said(answer, &["resultCode", "result_code"]);
+    let words = said(answer, &["resultMsg", "result_desc", "debug_msg"]);
+    // Without a valid login this API complains about a missing user name.
+    let refused = login_refused(http_status, [&code, &words]) || words.contains("用户名不能为空");
+    let reason = reason([words, code], http_status);
+    if refused {
+        NioError::auth(format!(
+            "读取订单的登录已失效（{reason}）。请重新登录；手动填写 Token 的，请在「设置 → 同步与设置 → 高级」里换成新的。"
+        ))
+    } else {
+        NioError::generic(format!("没有读到订单：{reason}"))
     }
 }
 
-/// Classification inside `fetchWithSession` after receiving a response.
+/// Whether an answer to a request of the signed-in account means that it was refused.
 /// `rvs` = path starts with `/api/2/rvs/vehicle/`; `widget` = path ends with `/widget/info`.
 pub fn classify_session_response(
     rvs: bool,
@@ -187,7 +123,7 @@ pub fn classify_session_response(
     http_status: u16,
     payload: Option<&Value>,
 ) -> Option<NioError> {
-    let code = coalesce_string(payload, &["result_code", "resultCode"]);
+    let code = said(payload, &["result_code", "resultCode"]);
     let result = {
         let valid = !code.is_empty()
             && code.len() <= 50
@@ -228,7 +164,8 @@ pub fn classify_session_response(
             }
         )));
     }
-    let empty_user = field(payload, "resultMsg").and_then(|v| v.as_str()) == Some("用户名不能为空");
+    let empty_user =
+        payload.and_then(|answer| answer["resultMsg"].as_str()) == Some("用户名不能为空");
     if expired || denied || empty_user {
         return Some(NioError::auth(format!("蔚来会话失效（{reason}）")));
     }

@@ -248,16 +248,11 @@ fn poll_intervals_follow_driving_day_night_and_fota() {
         vehicle_poll_info(&env, None, None, day_now, 8 * 3_600_000).interval_sec,
         600
     );
-    assert_eq!(min_vehicle_poll_sec(&env), 600);
     assert_eq!(change_poll_interval_sec(&env), 86400);
-    assert_eq!(
-        remaining_poll_sec(Some(day_now - 1000), 600, day_now),
-        Some(599)
-    );
-    assert_eq!(
-        remaining_poll_sec(Some(day_now - 601_000), 600, day_now),
-        None
-    );
+    env.insert("NIO_POLL_INTERVAL".into(), "3600".into());
+    assert_eq!(change_poll_interval_sec(&env), 3600);
+    env.insert("NIO_CHANGE_POLL_INTERVAL".into(), "7200".into());
+    assert_eq!(change_poll_interval_sec(&env), 7200);
 }
 
 #[test]

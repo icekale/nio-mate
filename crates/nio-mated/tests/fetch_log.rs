@@ -1,12 +1,9 @@
 use nio_api::{StoreWorkspace, WorkspaceHandler, WorkspaceRequest, WorkspaceScope};
-use nio_mated::fetch_log::{
-    append, read_logs, sanitize_detail, sanitize_detail_value, sanitize_log_message,
-    sanitize_raw_payload, snapshot, MAX_LOGS, MAX_RAW,
-};
+use nio_mated::fetch_log::{append, clean_detail, read_logs, snapshot, MAX_LOGS, MAX_RAW};
 use nio_mated::vehicle_alerts::{evaluate_and_dispatch, AlertConfig, DispatchOptions};
 use nio_mated::workspace::DaemonWorkspace;
 use nio_store::Store;
-use serde_json::{json, Map, Value};
+use serde_json::{json, Value};
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
 
@@ -31,129 +28,87 @@ fn schedule() -> Value {
     })
 }
 
-#[test]
-fn sanitize_log_message_redacts_bearer_and_caps_at_500() {
-    assert_eq!(
-        sanitize_log_message("Authorization: bearer tok_secret_123 tail"),
-        "Authorization: Bearer [redacted] tail"
-    );
-    assert_eq!(
-        sanitize_log_message("a Bearer x b BeArEr y"),
-        "a Bearer [redacted] b Bearer [redacted]"
-    );
-    let long = format!("{}{}", "x".repeat(600), "Bearer tok");
-    let sanitized = sanitize_log_message(&long);
-    assert_eq!(sanitized.chars().count(), 500);
-    assert!(!sanitized.contains("Bearer tok"));
+fn cleaned(detail: Value) -> Value {
+    Value::Object(clean_detail(detail.as_object().unwrap()))
 }
 
 #[test]
-fn sanitize_detail_value_applies_caps_redaction_and_depth() {
-    let mut nested = json!(0);
-    for _ in 0..12 {
-        nested = json!({"level": nested});
-    }
-    let value = json!({
-        "items": (0..40).collect::<Vec<_>>(),
-        "long": "y".repeat(3000),
-        "bearer": "Bearer tok_abc",
-        "accessToken": "tok_value",
-        "Authorization": "Bearer tok_header",
-        "password": "pw",
-        "clientSecret": "s",
-        "cookie": "c",
-        "BearerField": "b",
-        "safe": {"keep": 1},
-        "nested": nested,
-    });
-    let out = sanitize_detail_value(&value, 0);
-    assert_eq!(out["items"].as_array().unwrap().len(), 30);
-    assert!(out["long"].as_str().unwrap().chars().count() <= 500);
-    assert_eq!(out["bearer"], "[redacted]");
-    assert_eq!(out["accessToken"], "[redacted]");
-    assert_eq!(out["Authorization"], "[redacted]");
-    assert_eq!(out["password"], "[redacted]");
-    assert_eq!(out["clientSecret"], "[redacted]");
-    assert_eq!(out["cookie"], "[redacted]");
-    assert_eq!(out["BearerField"], "[redacted]");
-    assert_eq!(out["safe"]["keep"], 1);
-    let mut cursor = &out["nested"];
-    for _ in 0..8 {
-        cursor = &cursor["level"];
-    }
-    assert_eq!(cursor, "[truncated]");
-    assert_eq!(
-        sanitize_detail_value(&json!("x"), 9),
-        Value::String("[truncated]".to_string())
-    );
-}
-
-#[test]
-fn sanitize_raw_payload_redacts_and_truncates_within_cap() {
-    let small = json!({
-        "token": "tok",
-        "header": "Bearer tok_small",
-        "list": [1, 2, 3],
-    });
-    let sanitized = sanitize_raw_payload(&small);
-    assert_eq!(sanitized["token"], "[redacted]");
-    assert_eq!(sanitized["header"], "Bearer [redacted]");
-    assert_eq!(sanitized["list"], json!([1, 2, 3]));
-
-    let mut deep = json!("leaf");
-    for _ in 0..70 {
-        deep = json!([deep]);
-    }
-    let depth_out = sanitize_raw_payload(&deep);
-    assert!(depth_out.to_string().contains("[max depth exceeded]"));
-
-    let big = json!({"blob": format!("{}{}", "x".repeat(900_000), " Bearer tok_big")});
-    let truncated = sanitize_raw_payload(&big);
-    assert_eq!(truncated["_truncated"], true);
-    let original = truncated["originalSizeChars"].as_u64().unwrap();
-    assert!(original > 800_000);
-    assert!(truncated["message"].as_str().unwrap().contains("截断预览"));
-    let preview = truncated["preview"].as_str().unwrap();
-    assert!(!preview.contains("Bearer tok_big"));
-    let serialized = serde_json::to_string(&truncated).unwrap();
-    assert!(serialized.chars().count() <= 800_000);
-}
-
-#[test]
-fn sanitize_detail_handles_api_request_and_raw_response() {
-    let detail = json!({
-        "kind": "stock_watch",
+fn logins_never_get_into_the_log() {
+    let login = "abc.DEF-123";
+    let out = cleaned(json!({
+        "accessToken": login, "Authorization": 1, "password": login, "clientSecret": login,
+        "cookie": [login], "BearerField": login,
+        "said": format!("Authorization: bearer {login} tail, BeArEr\t{login}"),
+        "harmless": "bearer",
+        "inside": [{"apiToken": login, "kept": 1}],
         "apiRequest": {
             "method": "POST",
-            "url": "https://example.test/api?sign=abc&access_token=xyz&apikey=key1&foo=2",
-            "body": "a=1&sign=bodySign&x_token=bodyTok&keep=1",
+            "url": format!("https://example.test/api?sign={login}&x-key={login}&foo=2"),
+            "body": format!("a=1&SIGN={login}&x_token={login}?{login} &keep=1"),
         },
-        "rawResponse": {"Authorization": "Bearer tok_raw", "ok": true},
-        "tokenField": "secret",
-    });
-    let out = sanitize_detail(detail.as_object().unwrap());
-    assert_eq!(out["tokenField"], "[redacted]");
+        "rawResponse": {"Authorization": login, "said": format!("Bearer {login}"), "list": [1, 2]},
+    }));
+    assert!(!out.to_string().contains(login), "{out}");
+    assert_eq!(
+        out["said"],
+        "Authorization: Bearer [redacted] tail, Bearer [redacted]"
+    );
+    assert_eq!(out["harmless"], "bearer");
+    assert_eq!(
+        out["inside"][0],
+        json!({"apiToken": "[redacted]", "kept": 1})
+    );
     let request = &out["apiRequest"];
     assert_eq!(request["method"], "POST");
     assert_eq!(
         request["url"],
-        "https://example.test/api?sign=[redacted]&access_token=[redacted]&apikey=[redacted]&foo=2"
+        "https://example.test/api?sign=[redacted]&x-key=[redacted]&foo=2"
     );
     assert_eq!(
         request["body"],
-        "a=1&sign=[redacted]&x_token=[redacted]&keep=1"
+        "a=1&SIGN=[redacted]&x_token=[redacted] &keep=1"
     );
-    assert_eq!(out["rawResponse"]["Authorization"], "[redacted]");
-    assert_eq!(out["rawResponse"]["ok"], true);
+    assert_eq!(out["rawResponse"]["list"], json!([1, 2]));
+}
 
-    let fallback = json!({"apiRequest": {"url": "/x", "bodyPreview": "?key=abc"}});
-    let out = sanitize_detail(fallback.as_object().unwrap());
-    assert_eq!(out["apiRequest"]["method"], "GET");
-    assert_eq!(out["apiRequest"]["body"], "?key=[redacted]");
+#[test]
+fn notes_are_cut_short_and_answers_are_not() {
+    let list: Vec<_> = (0..40).collect();
+    let mut deep = json!("leaf");
+    for _ in 0..70 {
+        deep = json!([deep]);
+    }
+    let out = cleaned(json!({
+        "list": list, "text": "中".repeat(3000), "deep": deep,
+        "rawResponse": {"list": list, "text": "中".repeat(3000), "deep": deep},
+    }));
+    let size = |value: &Value| {
+        let text = value["text"].as_str().unwrap().chars().count();
+        (value["list"].as_array().unwrap().len(), text)
+    };
+    assert_eq!(size(&out), (30, 500));
+    assert_eq!(size(&out["rawResponse"]), (40, 3000));
+    // Reading the file must end somewhere, whatever NIO sends.
+    for value in [&out["deep"], &out["rawResponse"]["deep"]] {
+        assert!(value.to_string().contains("[truncated]"));
+    }
+    assert!(cleaned(json!({})).as_object().unwrap().is_empty());
+}
 
-    let none = Map::new();
-    let out = sanitize_detail(&none);
-    assert!(out.is_empty());
+#[test]
+fn a_very_long_answer_shows_its_beginning() {
+    // Quotes and backslashes take up twice the room once the answer is text inside the log.
+    for fill in ["x", "\"", "\\", "中"] {
+        let text = fill.repeat(900_000);
+        let out = cleaned(json!({"rawResponse": {"text": text, "end": "Bearer secret"}}));
+        let out = &out["rawResponse"];
+        assert_eq!(out["_truncated"], true);
+        assert!(out["originalSizeChars"].as_u64().unwrap() > 900_000);
+        let size = out.to_string().chars().count();
+        assert!((790_000..=800_000).contains(&size), "{fill}: {size}");
+        assert!(out["preview"].as_str().unwrap().starts_with("{\"end\":"));
+        assert!(!out["preview"].as_str().unwrap().contains("secret"));
+    }
 }
 
 #[test]

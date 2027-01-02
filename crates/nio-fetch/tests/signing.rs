@@ -228,39 +228,6 @@ fn signed_status_keeps_and_signs_the_origin_app_id() {
 }
 
 #[test]
-fn widget_sign_matches_all_algorithms() {
-    let params = WidgetParams {
-        region: "cn".into(),
-        app_id: "10002".into(),
-        timestamp: "1700000000".into(),
-        lang: "zh-CN".into(),
-        vehicle_id: "VIN123".into(),
-        app_ver: "6.5.3".into(),
-        device_id: "device-abc".into(),
-        widget_functions: "rvs_set_doorlock,rvs_exe_findme".into(),
-        widget_size: "medium".into(),
-        sign: Some("should-not-be-signed".into()),
-    };
-    let secret = "widget-secret";
-    assert_eq!(
-        compute_widget_sign(&params, secret, WidgetAlgo::Md5Append),
-        "6c28a684ae510118126bf17127557208"
-    );
-    assert_eq!(
-        compute_widget_sign(&params, secret, WidgetAlgo::Md5Prepend),
-        "a4a5c47b603976ba6627be85050c454f"
-    );
-    assert_eq!(
-        compute_widget_sign(&params, secret, WidgetAlgo::Md5AppendKey),
-        "d5f7643d3d5ce107c0867173b8668298"
-    );
-    assert_eq!(
-        compute_widget_sign(&params, secret, WidgetAlgo::parse("unknown")),
-        "6c28a684ae510118126bf17127557208"
-    );
-}
-
-#[test]
 fn whitelist_only_allows_known_vehicle_and_gateway_routes() {
     let allow = |input: &str, method: &str| allowed_route(&Url::parse(input).unwrap(), method);
     assert_eq!(
@@ -339,65 +306,43 @@ fn whitelist_only_allows_known_vehicle_and_gateway_routes() {
     );
 }
 
+/// What a refusal looks like, and whether the owner is told to sign in, to paste an address or nothing.
 #[test]
-fn error_classification_matches_ts_contract() {
-    let sign = classify_vehicle_api_failure(Some(&json!({"result_code": "sign_failed"})), 403);
-    assert_eq!(sign.kind, NioErrorKind::Sign);
-    let auth = classify_vehicle_api_failure(
-        Some(&json!({"result_code": "token_invalid", "display_msg": "请重新登录"})),
-        400,
-    );
-    assert_eq!(auth.kind, NioErrorKind::Auth);
+fn a_refused_request_says_what_to_do() {
+    use NioErrorKind::{Auth, Generic, Sign};
+    let car = |answer: serde_json::Value, status| {
+        let err = classify_vehicle_api_failure(Some(&answer), status);
+        (err.kind, err.message)
+    };
+    let kind = |answer, status| car(answer, status).0;
+    // A signature that NIO refuses often comes with 403 as well.
+    assert_eq!(kind(json!({"result_code": "sign_failed"}), 403), Sign);
+    assert_eq!(kind(json!({"resultCode": "SIGN_ERROR"}), 200), Sign);
+    assert_eq!(kind(json!({"result_code": "token_invalid"}), 400), Auth);
     assert_eq!(
-        classify_vehicle_api_failure(None, 401).kind,
-        NioErrorKind::Auth
+        kind(json!({"result_code": "ok", "message": "bad token"}), 500),
+        Auth
     );
-    assert_eq!(
-        classify_vehicle_api_failure(
-            Some(&json!({"result_code": "ok", "message": "bad token"})),
-            500
-        )
-        .kind,
-        NioErrorKind::Auth
-    );
-    let generic = classify_vehicle_api_failure(
-        Some(&json!({"result_code": "biz_error", "display_msg": "车辆服务繁忙"})),
-        500,
-    );
-    assert_eq!(generic.kind, NioErrorKind::Generic);
-    assert_eq!(generic.message, "车辆 API 失败: 车辆服务繁忙");
+    assert_eq!(classify_vehicle_api_failure(None, 401).kind, Auth);
+    // An empty field does not hide the next one.
+    let busy =
+        json!({"result_code": "", "resultCode": 7, "display_msg": "", "message": "系统繁忙"});
+    assert_eq!(car(busy, 500), (Generic, "没有读到车况：系统繁忙".into()));
+    assert_eq!(car(json!({"resultCode": 7}), 500).1, "没有读到车况：7");
+    assert_eq!(car(json!({}), 502).1, "没有读到车况：502");
 
-    let change_success = classify_change_api_failure(Some(&json!({"resultCode": "0000"})), 200);
-    assert_eq!(change_success.kind, NioErrorKind::Generic);
-    assert!(change_success.message.contains("换电接口不应在此分类"));
+    let orders = |answer: serde_json::Value, status| {
+        let err = classify_change_api_failure(Some(&answer), status);
+        (err.kind, err.message)
+    };
+    let nobody = json!({"resultCode": "0002", "resultMsg": "用户名不能为空"});
+    assert_eq!(orders(nobody, 200).0, Auth);
+    assert_eq!(classify_change_api_failure(None, 403).kind, Auth);
+    let busy = json!({"resultCode": "E1", "resultMsg": "系统繁忙"});
     assert_eq!(
-        classify_change_api_failure(
-            Some(&json!({"resultCode": "0002", "resultMsg": "用户名不能为空"})),
-            200
-        )
-        .kind,
-        NioErrorKind::Auth
+        orders(busy, 502),
+        (Generic, "没有读到订单：系统繁忙".into())
     );
-    assert_eq!(
-        classify_change_api_failure(None, 403).kind,
-        NioErrorKind::Auth
-    );
-    let change_generic = classify_change_api_failure(
-        Some(&json!({"resultCode": "E1", "resultMsg": "系统繁忙"})),
-        502,
-    );
-    assert_eq!(change_generic.kind, NioErrorKind::Generic);
-
-    assert_eq!(error_kind_label(Some(NioErrorKind::Sign)), "签名错误");
-    assert_eq!(error_kind_label(Some(NioErrorKind::Auth)), "Token 错误");
-    assert_eq!(error_kind_label(None), "拉取错误");
-    assert!(error_kind_hint(Some(NioErrorKind::Sign))
-        .unwrap()
-        .contains("更新 Token"));
-    assert!(error_kind_hint(Some(NioErrorKind::Auth))
-        .unwrap()
-        .contains("重新登录"));
-    assert_eq!(error_kind_hint(Some(NioErrorKind::Generic)), None);
 }
 
 #[test]
@@ -436,30 +381,29 @@ fn session_response_classification_matches_ts() {
 }
 
 #[test]
-fn header_helpers_reject_non_latin1_and_normalize_bearer() {
-    assert_eq!(
-        assert_ascii_header_value("Authorization", "Bearer abc").unwrap(),
-        "Bearer abc"
+fn pasted_tokens_are_cleaned_up_or_refused() {
+    let bearer = |pasted| normalize_bearer_token(Some(pasted), "Authorization");
+    for pasted in ["abc", "  abc  ", "Bearer abc", "\tBearer abc\n"] {
+        assert_eq!(bearer(pasted).unwrap().as_deref(), Some("Bearer abc"));
+    }
+    assert_eq!(bearer("   ").unwrap(), None);
+    assert_eq!(normalize_bearer_token(None, "Authorization").unwrap(), None);
+    // Full-width quotes come along when copying from a terminal.
+    let message = bearer("Bearer abc”").unwrap_err();
+    assert!(
+        message.starts_with("Authorization 的第 4 个字不能用"),
+        "{message}"
     );
-    assert!(assert_ascii_header_value("Authorization", "Bearer 中文").is_err());
-    let mut headers = BTreeMap::new();
-    headers.insert("X-Empty".to_string(), String::new());
-    headers.insert("Accept".to_string(), "*/*".to_string());
-    let cleaned = sanitize_headers(&headers).unwrap();
-    assert_eq!(cleaned.len(), 1);
-    assert_eq!(
-        normalize_bearer_token(Some("  abc  "), "field")
-            .unwrap()
-            .as_deref(),
-        Some("Bearer abc")
-    );
-    assert_eq!(
-        normalize_bearer_token(Some("Bearer abc"), "field")
-            .unwrap()
-            .as_deref(),
-        Some("Bearer abc")
-    );
-    assert_eq!(normalize_bearer_token(Some("   "), "field").unwrap(), None);
+
+    let headers = BTreeMap::from([("Accept", "*/*"), ("X-Empty", ""), ("X-Name", "é")]);
+    let mut headers: BTreeMap<String, String> = headers
+        .into_iter()
+        .map(|(name, value)| (name.into(), value.into()))
+        .collect();
+    let sent = sanitize_headers(&headers).unwrap();
+    assert_eq!(sent.keys().collect::<Vec<_>>(), ["Accept", "X-Name"]);
+    headers.insert("X-Name".into(), "中文".into());
+    assert!(sanitize_headers(&headers).is_err());
 }
 
 #[test]

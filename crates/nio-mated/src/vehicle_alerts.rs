@@ -71,7 +71,7 @@ impl AlertConfig {
 
 /// Minimal `config.env` parser (KEY=VALUE, optional quotes) for alert/webhook settings.
 pub fn read_env_file(path: &Path) -> BTreeMap<String, String> {
-    crate::workspace::parse_env_file(&crate::workspace::env_text(path))
+    crate::env_file::parse_env_file(&crate::env_file::env_text(path))
         .into_iter()
         .filter_map(|(key, value)| Some((key, value.as_str()?.to_string())))
         .collect()

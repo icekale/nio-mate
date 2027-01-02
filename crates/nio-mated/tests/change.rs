@@ -1087,11 +1087,11 @@ fn trigger_change_route_reports_error_shape_and_meta() {
         assert!(body["error"]
             .as_str()
             .unwrap()
-            .contains("换电 Token 无效（token invalid）"));
+            .contains("读取订单的登录已失效（token invalid）"));
         let meta = read_json(&f.base.join("last-fetch-change.json"));
         assert_eq!(meta["ok"], false);
         assert_eq!(meta["errorKind"], "auth");
-        assert!(meta["error"].as_str().unwrap().contains("换电 Token 无效"));
+        assert!(meta["error"].as_str().unwrap().contains("读取订单的登录已失效"));
         let slots = read_json(&f.base.join("auth-slots.json"));
         assert_eq!(slots["change"]["ok"], false);
         assert_eq!(slots["change"]["kind"], "auth");

@@ -2,7 +2,7 @@
 //! Topics and payloads: `docs/contracts/mqtt.md`. Home Assistant can also read the same states
 //! without a broker, see `home_assistant.rs`.
 
-use crate::workspace::{env_text, parse_env_file};
+use crate::env_file::{env_text, parse_env_file};
 use nio_api::AppState;
 use nio_auth::{sha256_hex, vehicle_key, NioCar};
 use nio_core::{match_geofence, state_of_position, GeofenceRecord, VehicleLogPosition};
