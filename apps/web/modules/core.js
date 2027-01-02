@@ -614,77 +614,49 @@ export function chargeEnd(charging, minutes, sampledAt) {
 
 /* 坐标：本机保存 WGS-84，高德底图和蔚来接口使用 GCJ-02 */
 
-const PI = Math.PI;
-const AXIS = 6378245.0;
-const EE = 0.006693421622965943;
+/** 克拉索夫斯基椭球的长半轴（米）和第一偏心率的平方，GCJ-02 的公式用它 */
+const ELLIPSOID = { axis: 6378245, e2: 0.006693421622965943 };
+const micro = degrees => Math.round(degrees * 1e6) / 1e6;
+const shiftedHere = (lat, lng) => lng >= 72 && lng <= 138 && lat >= 0.8 && lat <= 56;
 
-function transformLat(lng, lat) {
-  let ret =
-    -100.0 +
-    2.0 * lng +
-    3.0 * lat +
-    0.2 * lat * lat +
-    0.1 * lng * lat +
-    0.2 * Math.sqrt(Math.abs(lng));
-  ret += ((20.0 * Math.sin(6.0 * lng * PI) + 20.0 * Math.sin(2.0 * lng * PI)) * 2.0) / 3.0;
-  ret += ((20.0 * Math.sin(lat * PI) + 40.0 * Math.sin((lat / 3.0) * PI)) * 2.0) / 3.0;
-  ret += ((160.0 * Math.sin((lat / 12.0) * PI) + 320 * Math.sin((lat * PI) / 30.0)) * 2.0) / 3.0;
-  return ret;
+/** 一个方向上的四层波动，周期越长幅度越大 */
+const sway = (at, long, longest) => 20 * Math.sin(at * Math.PI) + 40 * Math.sin(at * Math.PI / 3)
+  + long * Math.sin(at * Math.PI / 12) + longest * Math.sin(at * Math.PI / 30);
+
+/** GCJ-02 在这一点往北、往东偏了多少米。公开的公式，系数不能改 */
+function shiftAt(lng, lat) {
+  const x = lng - 105, y = lat - 35;
+  const root = Math.sqrt(Math.abs(x));
+  const ripple = 20 * Math.sin(6 * x * Math.PI) + 20 * Math.sin(2 * x * Math.PI);
+  return {
+    north: 2 * x + 3 * y + 0.2 * y * y + 0.1 * x * y + 0.2 * root - 100 + (ripple + sway(y, 160, 320)) * 2 / 3,
+    east: x + 2 * y + 0.1 * x * x + 0.1 * x * y + 0.1 * root + 300 + (ripple + sway(x, 150, 300)) * 2 / 3,
+  };
 }
 
-function transformLng(lng, lat) {
-  let ret =
-    300.0 +
-    lng +
-    2.0 * lat +
-    0.1 * lng * lng +
-    0.1 * lng * lat +
-    0.1 * Math.sqrt(Math.abs(lng));
-  ret += ((20.0 * Math.sin(6.0 * lng * PI) + 20.0 * Math.sin(2.0 * lng * PI)) * 2.0) / 3.0;
-  ret += ((20.0 * Math.sin(lng * PI) + 40.0 * Math.sin((lng / 3.0) * PI)) * 2.0) / 3.0;
-  ret += ((150.0 * Math.sin((lng / 12.0) * PI) + 300.0 * Math.sin((lng / 30.0) * PI)) * 2.0) / 3.0;
-  return ret;
-}
-
-/** 蔚来 API 坐标一般为 GCJ-02；转为 WGS-84 后保存 */
+/** 高德坐标换成 GPS 坐标，精确到小数点后 6 位（约 0.1 米） */
 export function gcj02ToWgs84(lng, lat) {
-  const dLat = transformLat(lng - 105.0, lat - 35.0);
-  const dLng = transformLng(lng - 105.0, lat - 35.0);
-  const radLat = (lat / 180.0) * PI;
-  let magic = Math.sin(radLat);
-  magic = 1 - EE * magic * magic;
-  const sqrtMagic = Math.sqrt(magic);
-  const adjLat = (dLat * 180.0) / (((AXIS * (1 - EE)) / (magic * sqrtMagic)) * PI);
-  const adjLng = (dLng * 180.0) / ((AXIS / sqrtMagic) * Math.cos(radLat) * PI);
-  return {
-    lat: Math.round((lat - adjLat) * 1e6) / 1e6,
-    lng: Math.round((lng - adjLng) * 1e6) / 1e6,
-  };
+  const { north, east } = shiftAt(lng, lat);
+  // 米换成度：椭球在这个纬度上，东西向和南北向的曲率半径不同
+  const bulge = 1 - ELLIPSOID.e2 * Math.sin(lat * RAD) ** 2;
+  const across = ELLIPSOID.axis / Math.sqrt(bulge);
+  const along = across * (1 - ELLIPSOID.e2) / bulge;
+  return { lat: micro(lat - north / (along * RAD)), lng: micro(lng - east / (across * Math.cos(lat * RAD) * RAD)) };
 }
 
-/** 在中国境外坐标几乎不变；简单用经纬度范围判断是否转换 */
-export function mapCoordsFromGcj02(lat, lng) {
-  if (!Number.isFinite(lat) || !Number.isFinite(lng)) return { lat, lng };
-  if (lng < 72 || lng > 138 || lat < 0.8 || lat > 56) return { lat, lng };
-  return gcj02ToWgs84(lng, lat);
-}
+/** 蔚来返回的坐标换成 GPS 坐标再保存。国外没有偏移，照原样 */
+export const mapCoordsFromGcj02 = (lat, lng) => shiftedHere(lat, lng) ? gcj02ToWgs84(lng, lat) : { lat, lng };
 
-/** WGS-84 → GCJ-02，供高德底图显示已存 WGS 轨迹时使用 */
+/** GPS 坐标换成高德坐标。反过来没有公式：先当作没有偏移，再按换回来的误差修正两次，差不到 1 米 */
 export function wgs84ToGcj02(lng, lat) {
-  if (!Number.isFinite(lat) || !Number.isFinite(lng)) return { lat, lng };
-  if (lng < 72 || lng > 138 || lat < 0.8 || lat > 56) return { lat, lng };
-
-  let gLng = lng;
-  let gLat = lat;
-  for (let i = 0; i < 2; i++) {
-    const wgs = gcj02ToWgs84(gLng, gLat);
-    gLng = lng + (gLng - wgs.lng);
-    gLat = lat + (gLat - wgs.lat);
+  if (!shiftedHere(lat, lng)) return { lat, lng };
+  const guess = { lat, lng };
+  for (let round = 0; round < 2; round++) {
+    const back = gcj02ToWgs84(guess.lng, guess.lat);
+    guess.lat += lat - back.lat;
+    guess.lng += lng - back.lng;
   }
-  return {
-    lat: Math.round(gLat * 1e6) / 1e6,
-    lng: Math.round(gLng * 1e6) / 1e6,
-  };
+  return { lat: micro(guess.lat), lng: micro(guess.lng) };
 }
 
 /**

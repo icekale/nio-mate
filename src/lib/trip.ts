@@ -1,64 +1,36 @@
-import { localDayKey } from "./date-utils";
+import { localDayKey, toMillis } from "./date-utils";
 import type { DriveRecord } from "./timeline";
 
-export interface TripLocation {
-  poi?: string;
-  city?: string;
-  district?: string;
-  road_name?: string;
-}
+export type TripLocation = Partial<Record<"poi" | "road_name" | "district" | "city", string>>;
 
-export interface RecentJourney {
-  start_time?: number;
-  end_time?: number;
-  avg_speed?: number;
-  max_speed?: number;
-  trip_odometer?: number;
-  journey_duration_by_minutes?: number;
-  rapid_acceleration?: number;
-  rapid_deceleration?: number;
-  rapid_swerve?: number;
-  start_location?: TripLocation;
-  end_location?: TripLocation;
-}
+/** 服务器存的一个文件：读到的内容，和读取有没有成功 */
+type Read<Content> = { ok: boolean; at: number; error: string | null } & Content;
 
-export interface JourneyFile {
-  ok: boolean;
-  at: number;
-  error: string | null;
+/** 当天的里程、总里程和提车到现在的天数 */
+export type DailyFile = Read<Partial<Record<"daily_mileage" | "mileage" | "activate_days", number>>>;
+
+/** 最近一段行程，字段是蔚来的。时间有的是秒，用 `tripTimeMs` 读 */
+export type JourneyFile = Read<{
   month?: string;
-  journey?: RecentJourney | null;
-}
+  journey?: Partial<Record<"start_time" | "end_time" | "trip_odometer" | "journey_duration_by_minutes" | "avg_speed" | "max_speed"
+    | "rapid_acceleration" | "rapid_deceleration" | "rapid_swerve", number>> & { start_location?: TripLocation; end_location?: TripLocation } | null;
+}>;
 
-export interface DailyFile {
-  ok: boolean;
-  at: number;
-  error: string | null;
-  daily_mileage?: number;
-  mileage?: number;
-  activate_days?: number;
-}
+const wasRead = (raw: unknown) => typeof (raw as { at?: unknown } | null)?.at === "number";
+export const isDailyFile = (raw: unknown): raw is DailyFile => wasRead(raw);
+export const isJourneyFile = (raw: unknown): raw is JourneyFile => wasRead(raw);
 
+type JourneyPlace = { lat: number; lng: number; label?: string };
+/** 蔚来的一段行程，只有起点和终点。时间是毫秒，坐标是 GCJ-02 */
 export interface JourneyHistoryItem {
   trip_id: string;
-  /** 毫秒 */
   start_time: number;
   end_time: number;
   trip_odometer?: number;
-  /** 行程接口的 POI 坐标，GCJ-02 */
-  start: { lat: number; lng: number; label?: string };
-  end: { lat: number; lng: number; label?: string };
+  start: JourneyPlace;
+  end: JourneyPlace;
 }
 
-export function isJourneyFile(raw: unknown): raw is JourneyFile {
-  return Boolean(raw) && typeof raw === "object" && typeof (raw as JourneyFile).at === "number";
-}
-
-export function isDailyFile(raw: unknown): raw is DailyFile {
-  return Boolean(raw) && typeof raw === "object" && typeof (raw as DailyFile).at === "number";
-}
-
-/** 行程接口的时间是秒，车况采样是毫秒。 */
 /** 自己记录的行程换成「当日里程」和「最近行程」卡片的数据；行程从新到旧 */
 export function recordedTrips(
   drives: DriveRecord[],
@@ -84,13 +56,8 @@ export function recordedTrips(
   };
 }
 
-export function tripTimeMs(value: number | undefined): number | null {
-  if (typeof value !== "number" || !Number.isFinite(value) || value <= 0) return null;
-  return value < 10_000_000_000 ? value * 1000 : value;
-}
+export const tripTimeMs = (at: number | undefined) => at && Number.isFinite(at) && at > 0 ? toMillis(at) : null;
 
-export function placeLabel(loc: TripLocation | undefined): string {
-  if (!loc) return "—";
-  const parts = [loc.poi, loc.district, loc.road_name].filter((part) => Boolean(part));
-  return parts.join(" · ") || loc.city || "—";
-}
+/** 地名、区和路名；都没有时写城市 */
+export const placeLabel = ({ poi, district, road_name, city }: TripLocation = {}) =>
+  [poi, district, road_name].filter(part => part).join(" · ") || city || "—";

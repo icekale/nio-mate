@@ -22,7 +22,7 @@ fn no_car_chosen(config: &DaemonConfig, selected: Option<&str>) -> bool {
     selected.unwrap_or(&config.vehicle_id) == nio_core::DEFAULT_VEHICLE
 }
 
-fn now_ms() -> i64 {
+pub(crate) fn now_ms() -> i64 {
     std::time::SystemTime::now()
         .duration_since(std::time::UNIX_EPOCH)
         .map(|d| d.as_millis() as i64)
@@ -469,21 +469,27 @@ pub(crate) fn orders_read_at(store: &Store, profile: &str, orders_dir: &Path) ->
     read_at.max(last_success(orders_dir, "last-fetch-change.json"))
 }
 
-/// Orders are read once a day. Until then a swap that this app did not see looks like a charge: the
-/// battery is fuller on the next trip. Before the first reading there is nothing to compare with.
+/// Orders are read once a day, but a car that drove on since then may come from a swap. Nothing else
+/// tells for sure: a small gain looks like a charge, a large one is too fast for a charger, and with
+/// a benefit to use up a nearly full battery is swapped as well. Before the first reading there is
+/// nothing to add to. `asked` is when the orders were last asked for because of this.
 fn swap_order_missing(
     store: &Store,
     (profile, car): (&str, &str),
     (account, orders_dir): (&str, &Path),
+    asked: Option<i64>,
     now: i64,
 ) -> bool {
+    /// Refused or offline, the orders are not asked for with every round.
+    const AGAIN_MS: i64 = 60 * 60_000;
     let Some(read_at) = orders_read_at(store, account, orders_dir) else {
         return false;
     };
-    let mut charges = store.earlier_charges(profile, car).unwrap_or_default();
-    charges.retain(|charge| charge.source == nio_core::SessionSource::Trips);
-    let drove_on = charges.last().and_then(|charge| charge.end_at);
-    drove_on.is_some_and(|at| at > read_at && now - at < nio_core::DAY_MS)
+    if asked.is_some_and(|at| at > read_at && now - at < AGAIN_MS) {
+        return false;
+    }
+    let set_off = store.last_set_off(profile, car).ok().flatten();
+    set_off.is_some_and(|at| at > read_at && now - at < nio_core::DAY_MS)
 }
 
 /// What the polls of one car remember between runs.
@@ -849,11 +855,16 @@ async fn run_change_scheduler(config: DaemonConfig, state: Arc<AppState>, cancel
             now,
         );
         job.log_dir = account_dirs(&job.db_dir, &keeper_of(&state, &login), Some(&job_car)).1;
-        job.login = Some(login);
+        job.login = Some(login.clone());
+        let (db_dir, cancel) = (job.db_dir.clone(), cancel.clone());
         tokio::spawn(async move {
             let _at_work = at_work;
             crate::change::post_fetch_log(&job.log_dir, "info", "换电 · 开始拉取…");
             let result = crate::change::run_change_once(job).await;
+            if result.is_ok() {
+                // Whoever waits for the orders is not shown the full price of a free swap.
+                crate::swap_payments::read_new_details(db_dir, login, cancel).await;
+            }
             let flags = crate::workspace::triggers();
             if asked {
                 if let Ok(mut error) = flags.change_error.lock() {
@@ -1338,8 +1349,6 @@ async fn stock_watch_scheduler_tick(config: &DaemonConfig, state: &Arc<AppState>
 /// minutes. It has a loop of its own: the first time takes hours.
 async fn run_trip_scheduler(config: DaemonConfig, state: Arc<AppState>, cancel: Arc<AtomicBool>) {
     const A_MINUTE_MS: i64 = 60_000;
-    /// Refused or offline, the orders are not asked for with every round.
-    const ORDERS_AGAIN_MS: i64 = 60 * A_MINUTE_MS;
     let mut pause = triggers().pause();
     // When the orders of each account were last asked for because one seemed to be missing.
     let mut orders_asked: BTreeMap<String, i64> = BTreeMap::new();
@@ -1412,8 +1421,7 @@ async fn run_trip_scheduler(config: DaemonConfig, state: Arc<AppState>, cancel: 
             let db_dir = config.data_dir.join("data");
             if let Ok(store) = Store::open_data_dir(&db_dir) {
                 let asked = orders_asked.get(&key).copied();
-                let mut may_ask =
-                    car_chosen && asked.is_none_or(|at| now_ms() - at >= ORDERS_AGAIN_MS);
+                let mut may_ask = car_chosen;
                 for car in &read {
                     let lookup = |key: &str| env.get(key).cloned();
                     let Ok(keeper) = store.keeper(&profile, car) else {
@@ -1423,7 +1431,9 @@ async fn run_trip_scheduler(config: DaemonConfig, state: Arc<AppState>, cancel: 
                     let (_, dir) = account_dirs(&db_dir, &keeper, Some(car));
                     let (_, orders_dir) = account_dirs(&db_dir, &profile, Some(car));
                     let account = (profile.as_str(), orders_dir.as_path());
-                    if may_ask && swap_order_missing(&store, (&keeper, car), account, now_ms()) {
+                    let missing =
+                        || swap_order_missing(&store, (&keeper, car), account, asked, now_ms());
+                    if may_ask && missing() {
                         may_ask = false;
                         orders_asked.insert(key.clone(), now_ms());
                         triggers().want_change(0, Some(key.clone()));
@@ -1798,47 +1808,70 @@ mod tests {
     }
 
     #[test]
-    fn a_charge_that_may_be_a_swap_asks_for_the_orders_once() {
+    fn a_car_that_drove_on_may_come_from_a_swap() {
+        use nio_core::VehicleLogPosition;
         use nio_store::{swap_readings::Charge, trip_energy::ListedTrip, trip_energy::TripReading};
-        const HOUR_MS: i64 = 3_600_000;
-        let root = test_root("swap-order");
-        let store = Store::open_data_dir(&root).unwrap();
-        let start = 1_772_323_200_000_i64;
-        let trips = [(0, 40.0, 20.0), (2, 90.0, 80.0)];
-        let listed = trips.map(|(hour, ..)| ListedTrip {
-            id: hour.to_string(),
-            start_at: start + hour * HOUR_MS,
-            end_at: start + (hour + 1) * HOUR_MS,
-            distance_km: 30.0,
-        });
-        let saved = store.save_trip_list("p", "a", "2026-03", &listed, start);
-        saved.unwrap();
-        for (hour, from, to) in trips {
-            let charge = |soc: f64| Some(Charge { soc, kwh: soc });
-            let reading = TripReading {
-                start: charge(from),
-                end: charge(to),
-                ..Default::default()
+        const MINUTE_MS: i64 = 60_000;
+        // What the battery held on arrival and four minutes later: a gain no charger is fast
+        // enough for, one that looks like a charge, and a battery that was nearly full.
+        for (from, to, charges) in [(43.0, 93.0, 0), (75.0, 93.0, 1), (92.0, 93.0, 0)] {
+            let root = test_root("swap-order");
+            let store = Store::open_data_dir(&root).unwrap();
+            let start = 1_772_323_200_000_i64;
+            let trips = [(0, 60, 95.0, from), (64, 120, to, 70.0)];
+            let listed = trips.map(|(begun, done, ..)| ListedTrip {
+                id: begun.to_string(),
+                start_at: start + begun * MINUTE_MS,
+                end_at: start + done * MINUTE_MS,
+                distance_km: 30.0,
+            });
+            let missing = |asked: Option<i64>, minute: i64| {
+                let at = |minute: i64| start + minute * MINUTE_MS;
+                let account = ("p", root.as_path());
+                swap_order_missing(&store, ("p", "a"), account, asked.map(at), at(minute))
             };
-            let saved = store.save_trip_reading("p", "a", &hour.to_string(), Some(&reading), start);
-            saved.unwrap();
+            let read = |minute: i64| {
+                let order = serde_json::json!({"orderNo": "1", "orderType": "other"});
+                let at = start + minute * MINUTE_MS;
+                store.record_orders_to_db("p", &[order], at).unwrap();
+            };
+            store
+                .save_trip_list("p", "a", "2026-03", &listed, start)
+                .unwrap();
+            for (begun, _, from, to) in trips {
+                let charge = |soc: f64| Some(Charge { soc, kwh: soc });
+                let reading = TripReading {
+                    start: charge(from),
+                    end: charge(to),
+                    ..Default::default()
+                };
+                let id = begun.to_string();
+                store
+                    .save_trip_reading("p", "a", &id, Some(&reading), start)
+                    .unwrap();
+            }
+            assert_eq!(store.earlier_charges("p", "a").unwrap().len(), charges);
+            assert!(!missing(None, 130), "the first reading is due anyway");
+            read(30);
+            assert!(missing(None, 130), "{from} -> {to}");
+            assert!(
+                !missing(Some(125), 130),
+                "refused or offline: not again yet"
+            );
+            assert!(missing(Some(125), 190));
+            assert!(!missing(None, 64 + 24 * 60), "the daily reading is due");
+            read(126);
+            assert!(!missing(Some(125), 130), "read since");
+            // Off again: the car says so before NIO lists the trip.
+            let position = serde_json::json!({
+                "profile": "p", "vehicleId": "a", "ts": start + 140 * MINUTE_MS, "vehicleState": 1.0,
+            });
+            let position: VehicleLogPosition = serde_json::from_value(position).unwrap();
+            store.record_vehicle_log(&position).unwrap();
+            assert!(missing(Some(125), 141));
+            drop(store);
+            std::fs::remove_dir_all(root).unwrap();
         }
-        let missing = |hour: i64| {
-            let now = start + hour * HOUR_MS;
-            swap_order_missing(&store, ("p", "a"), ("p", &root), now)
-        };
-        assert!(!missing(4), "the first reading of the orders is due anyway");
-        let read = |hour: i64| {
-            let order = serde_json::json!({"orderNo": "1", "orderType": "other"});
-            let at = start + hour * HOUR_MS;
-            store.record_orders_to_db("p", &[order], at).unwrap();
-        };
-        read(1);
-        assert!(missing(4));
-        assert!(!missing(30), "the daily reading comes first");
-        read(4);
-        assert!(!missing(5), "read since: it was a charge");
-        std::fs::remove_dir_all(root).unwrap();
     }
 
     fn test_config(root: &Path, profile: &str, vehicle_id: &str) -> DaemonConfig {

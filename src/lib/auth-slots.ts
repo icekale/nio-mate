@@ -1,93 +1,14 @@
 import { t } from "../../apps/web/i18n.js";
-export type AuthSlotId = "widget" | "status" | "journey" | "daily" | "change" | "checkin";
 
-export interface AuthSlotDef {
-  id: AuthSlotId;
-  label: string;
-  method: "GET" | "POST";
-  /** 给用户对照抓包的地址，不含签名和车辆号 */
-  address: string;
-  /** 签名和这条地址绑在一起，失效后要贴回完整 URL */
-  needsUrl: boolean;
-  envKey: string;
-}
-
-export const AUTH_SLOTS: AuthSlotDef[] = [
-  {
-    id: "widget",
-    label: t`车况 widget`,
-    method: "GET",
-    address: "https://app.nio.com/app/api/icar/v2/widget/info",
-    needsUrl: true,
-    envKey: "NIO_VEHICLE_API_URL",
-  },
-  {
-    id: "status",
-    label: t`车况整包`,
-    method: "GET",
-    address: "https://icar.nio.com/api/2/rvs/vehicle/{vehicle_id}/status",
-    needsUrl: true,
-    envKey: "NIO_VEHICLE_STATUS_URL",
-  },
-  {
-    id: "journey",
-    label: t`最近行程`,
-    method: "GET",
-    address: "https://icar.nio.com/api/1/vehicle/journey_merge/status",
-    needsUrl: true,
-    envKey: "NIO_JOURNEY_API_URL",
-  },
-  {
-    id: "daily",
-    label: t`当日里程`,
-    method: "GET",
-    address: "https://icar.nio.com/api/1/vehicle/journeys/daily_data",
-    needsUrl: true,
-    envKey: "NIO_DAILY_API_URL",
-  },
-  {
-    id: "change",
-    label: t`换电订单`,
-    method: "POST",
-    address: "https://gateway-front-external.nio.com/moat/1100367/api/v1/otd/car/ext/general/serviceOrder/getTabOrder",
-    needsUrl: false,
-    envKey: "NIO_CHANGE_API_URL",
-  },
-  {
-    id: "checkin",
-    label: t`签到`,
-    method: "GET",
-    address: "https://gateway-front-external.nio.com/moat/10086/n/c/award/square",
-    needsUrl: false,
-    envKey: "NIO_CHECKIN_API_URL",
-  },
+/**
+ * 可以分别更新登录的几个接口，读到服务器的状态之前先显示这些。
+ * `address` 给用户对照抓包，不含签名和车辆编号；`needsUrl` 表示签名和地址绑在一起，失效后要贴回完整的地址。
+ */
+export const AUTH_SLOTS: { id: string; label: string; method: "GET" | "POST"; needsUrl: boolean; address: string }[] = [
+  { id: "widget", label: t`车况 widget`, method: "GET", needsUrl: true, address: "https://app.nio.com/app/api/icar/v2/widget/info" },
+  { id: "status", label: t`车况整包`, method: "GET", needsUrl: true, address: "https://icar.nio.com/api/2/rvs/vehicle/{vehicle_id}/status" },
+  { id: "journey", label: t`最近行程`, method: "GET", needsUrl: true, address: "https://icar.nio.com/api/1/vehicle/journey_merge/status" },
+  { id: "daily", label: t`当日里程`, method: "GET", needsUrl: true, address: "https://icar.nio.com/api/1/vehicle/journeys/daily_data" },
+  { id: "change", label: t`换电订单`, method: "POST", needsUrl: false, address: "https://gateway-front-external.nio.com/moat/1100367/api/v1/otd/car/ext/general/serviceOrder/getTabOrder" },
+  { id: "checkin", label: t`签到`, method: "GET", needsUrl: false, address: "https://gateway-front-external.nio.com/moat/10086/n/c/award/square" },
 ];
-
-export function authSlotById(id: string | undefined): AuthSlotDef | undefined {
-  return AUTH_SLOTS.find((slot) => slot.id === id);
-}
-
-export function authSlotMatchesUrl(slot: AuthSlotDef, rawUrl: string): boolean {
-  let pathname = "";
-  try {
-    pathname = new URL(rawUrl).pathname;
-  } catch {
-    return false;
-  }
-  switch (slot.id) {
-    case "widget":
-      return pathname.endsWith("/icar/v2/widget/info");
-    case "status":
-      return /\/rvs\/vehicle\/[^/]+\/status$/.test(pathname);
-    case "journey":
-      return pathname.endsWith("/vehicle/journey_merge/status");
-    case "daily":
-      return pathname.endsWith("/vehicle/journeys/daily_data");
-    case "change":
-      return pathname.endsWith("/serviceOrder/getTabOrder");
-    case "checkin":
-      return pathname.endsWith("/award/square");
-    default:
-      return false;
-  }
-}

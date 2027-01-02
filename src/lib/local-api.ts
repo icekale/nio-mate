@@ -51,6 +51,17 @@ export const reach = (path: string, init?: RequestInit) => fetch(path, init).cat
   throw new Error(t`连不上服务器，请检查网络或稍后再试`);
 });
 
+/** 读回答里写着 `ok` 的接口。没有成功时报服务器写的原因；没写原因，或者回的不是 JSON（比如代理的错误页），用 `failed` 这句 */
+export async function answered<T>(response: Response, failed: (status: number) => string): Promise<T> {
+  const body = await response.json().catch(() => null) as { ok?: boolean; error?: string } | null;
+  if (!response.ok || !body?.ok) throw new Error(body?.error ?? failed(response.status));
+  return body as T;
+}
+
+/** 以 JSON 提交 */
+export const sending = (method: "PUT" | "POST", body: unknown): RequestInit =>
+  ({ method, headers: { "Content-Type": "application/json" }, body: JSON.stringify(body) });
+
 /** 当前车辆的品牌；未登录或读不到时按蔚来处理。 */
 export async function fetchBrand(): Promise<Brand> {
   try {

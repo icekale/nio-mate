@@ -6,6 +6,7 @@ import { getJson } from "../lib/battery";
 import type { Dispatch } from "../lib/dispatch";
 import { localFetch } from "../lib/local-api";
 import type { NioCar } from "../lib/nio-account";
+import type { SwapArchive } from "../lib/swap-archive";
 
 const or = <T,>(job: Promise<T>) => job.catch(() => null);
 
@@ -13,11 +14,12 @@ const or = <T,>(job: Promise<T>) => job.catch(() => null);
 export async function loadRecent() {
   const all = may("all");
   const list = (path: string, key: string) => all ? or(getJson<unknown>(path, key)) : null;
-  const [dispatch, tray, drives, energy, stats] = await Promise.all([
+  const [dispatch, tray, drives, energy, stats, archive] = await Promise.all([
     or(getJson<Dispatch>("/api/dispatch", "dispatch")), or(localFetch("/api/tray").then(res => res.ok ? res.json() : null)),
     list("/api/drives?limit=1", "drives"), list("/api/energy-sessions?limit=1", "sessions"), list("/api/statistics", "statistics"),
+    all ? or(getJson<SwapArchive>("/api/swap-archive", "archive")) : null,
   ]);
-  return { dispatch, tray, drives, energy, stats };
+  return { dispatch, tray, drives, energy, stats, perk: archive?.perk };
 }
 
 /** 最近动态、本月用车和每辆车该不该充，文字和网页版首页一样 */

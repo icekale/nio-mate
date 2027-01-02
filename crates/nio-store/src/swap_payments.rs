@@ -7,7 +7,7 @@ use nio_core::{EnergyKind, EnergySessionRecord, DAY_MS, DEFAULT_VEHICLE};
 use serde::{Deserialize, Serialize};
 use serde_json::{json, Value};
 
-use crate::energy::{is_eligible_swap_order, order_vehicle, parse_order_cost};
+use crate::energy::{epoch_ms, is_eligible_swap_order, order_vehicle, parse_order_cost};
 use crate::orders::order_no_text;
 use crate::{Result, Store, StoreError};
 
@@ -15,8 +15,10 @@ pub(crate) const DOCUMENT: &str = "swap_payments";
 /// An order that shows no payment is asked for again after this long, this many times.
 const LOOK_AGAIN_MS: i64 = DAY_MS;
 const MAX_TRIES: u32 = 5;
-/// The same after an error page, which may be an outage.
-const AFTER_ERROR_MS: i64 = DAY_MS / 24;
+/// Right after a swap the payment may not be settled yet: the first tries follow each other sooner.
+const QUICK_TRIES: u32 = 2;
+/// The same after an error page, which may be an outage, and while the swap is fresh.
+const SOON_MS: i64 = DAY_MS / 24;
 
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 pub struct SwapPayment {
@@ -53,6 +55,7 @@ pub struct WantedSwap {
     pub number: String,
     /// Only ask for a payment when the list does not already settle it.
     pub read_payment: bool,
+    ordered_at: i64,
 }
 
 /// Of a swap that cost less than its full price.
@@ -165,6 +168,7 @@ impl Store {
             Some(WantedSwap {
                 number,
                 read_payment,
+                ordered_at: epoch_ms(order.get("createTime")).unwrap_or(0),
             })
         });
         Ok(swaps.collect())
@@ -182,8 +186,9 @@ impl Store {
             if lookup.energy == OrderEnergy::Unread {
                 return true;
             }
-            let pause = if lookup.tries == 0 {
-                AFTER_ERROR_MS
+            let fresh = now - order.ordered_at < DAY_MS && lookup.tries <= QUICK_TRIES;
+            let pause = if fresh || lookup.tries == 0 {
+                SOON_MS
             } else {
                 LOOK_AGAIN_MS
             };
