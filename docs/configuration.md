@@ -184,21 +184,21 @@ AI 软件所在的电脑要能打开那个地址。Mac 版只回答这台 Mac �
 
 | 变量 | 说明 |
 |------|------|
-| `NIO_VEHICLE_POLL_DRIVING_SEC` | 行驶中间隔（秒，默认 900） |
-| `NIO_VEHICLE_POLL_DAY_SEC` | 白天间隔（秒，默认 1800） |
-| `NIO_VEHICLE_POLL_NIGHT_SEC` | 夜间间隔（秒，默认 3600） |
+| `NIO_VEHICLE_POLL_DRIVING_SEC` | 开车时隔多少秒读一次，默认 900 |
+| `NIO_VEHICLE_POLL_DAY_SEC` | 停着、白天 09:00–17:00 时隔多少秒读一次，默认 1800 |
+| `NIO_VEHICLE_POLL_NIGHT_SEC` | 停着、其他时间隔多少秒读一次，默认 3600 |
 | `NIO_DRIVE_TRACKING` | 记录行程（默认 1；设为 0 只用上面的间隔） |
 | `NIO_PAUSED_CARS` | 暂停自动读取的车辆，在「设置 → 同步与设置 → 数据读取」里选 |
 
-### 换电 / 订单 API
+### 换电和服务订单
 
 | 变量 | 说明 |
 |------|------|
-| `NIO_CHANGE_API_URL` | 完整 URL（POST，含 Query Params） |
-| `NIO_CHANGE_ACCESS_TOKEN` | Authorization Token |
-| `NIO_CHANGE_POLL_INTERVAL` | 拉取间隔（秒，默认 86400） |
+| `NIO_CHANGE_API_URL` | 订单接口带参数的完整地址，用 POST 请求；登录后可以不填 |
+| `NIO_CHANGE_ACCESS_TOKEN` | 请求订单用的 Token；留空时用车况的 Token |
+| `NIO_CHANGE_POLL_INTERVAL` | 隔多少秒读一次订单，默认 86400（一天） |
 
-### 签到 API
+### 签到
 
 | 变量 | 说明 |
 |------|------|
@@ -206,9 +206,9 @@ AI 软件所在的电脑要能打开那个地址。Mac 版只回答这台 Mac �
 | `NIO_CHECKIN_RANDOM` | `1` 时每天在 09:00–22:00 之间选一个按日期固定的随机时刻，缺省为固定 09:00 |
 | `NIO_RADIO_CHECKIN_AUTO` | `1` 时每天自动完成 NIO Radio 收听签到（接口不校验收听时长），并领取收听日历里已达成未领取的奖励 |
 | `NIO_CHECKIN_API_URL` | 状态查询 GET 地址，可留空使用内置地址 |
-| `NIO_CHECKIN_ACCESS_TOKEN` | Token（可留空，沿用车辆 Token） |
+| `NIO_CHECKIN_ACCESS_TOKEN` | 查询签到用的 Token；留空时用车况的 Token |
 
-连接状态卡片显示 `checked_in`（今日是否签到）与 `continuous_days`（连续签到天数）。
+今天签到了没有、连续签到几天，写在「全部车况」的连接状态卡片里。
 
 NIO Radio 收听签到与 App 签到在同一次调度里执行。签到本身目前没有积分，只累计连续天数；收听日历出现奖励时自动领取，实物奖品留给 App。收听签到失败时单独重试，不受 App 签到是否完成影响：间隔从 5 分钟逐次加长到 40 分钟，当天一直试到成功为止。
 
@@ -294,33 +294,38 @@ Mac 版只回答这台 Mac，要接入 Home Assistant 请用下面的 MQTT，插
 
 浏览类任务的上报规则由官方配置决定（当前是停留 15 秒且滚到结尾），程序按规则等待后再上报。群盲盒没有可用的群消息读取接口，所以需要把群聊里的盲盒链接贴进 `NIO_GROUP_BOX_LINKS`。活动报名需要选场次、票种并填写报名表单，可能占名额或付费，不做自动化，只对已报名活动自动签到。
 
-### 菜单栏显示
+### Mac 菜单栏
 
-| 变量 | 说明 |
+`NIO_TRAY_DISPLAY` 决定菜单栏上写哪几项，按顺序用逗号隔开，默认 `soc,range`。一般在「设置 → 同步与设置 → 菜单栏显示」里选。
+
+| 写法 | 显示 |
 |------|------|
-| `NIO_TRAY_DISPLAY` | 逗号分隔：`soc` `range` `actual_range` `vehicle_state` `mileage` `orders` |
+| `soc` | 电量 |
+| `range` | 标准续航 |
+| `actual_range` | 实际续航 |
+| `vehicle_state` | 车辆状态 |
+| `mileage` | 总里程 |
+| `orders` | 订单数 |
 
 ## 数据文件
 
 | 文件 | 内容 |
 |------|------|
 | `nio-mate.db` | 数据库：位置采样、行程、充电与换电、围栏、旅途和车位记录 |
-| `vehicle.json` | 最新车辆状态 |
-| `change.json` | 服务 / 换电订单 |
-| `checkin.json` | 签到状态 |
-| `history.json` | 位置与电量历史（最多 2000 条） |
-| `last-fetch.json` | 车辆拉取元信息 |
-| `last-fetch-change.json` | 换电拉取元信息 |
-| `last-fetch-checkin.json` | 签到拉取元信息（含 `run_day`） |
-| `fetch-log.json` | 运行日志（最多 500 条，重启后保留） |
-| `card-layout.json` | 卡片排序与隐藏状态 |
-| `power.json` | 家充桩快照与按月的每日电量。来自 HAR 导入，程序不能自行重签家充请求 |
+| `vehicle.json` | 最近一次读到的车况 |
+| `change.json` | 换电和服务订单 |
+| `checkin.json` | 签到的结果 |
+| `history.json` | 车最近 2,000 次上报的位置和电量 |
+| `last-fetch.json`、`last-fetch-change.json`、`last-fetch-checkin.json` | 车况、订单和签到最近一次是什么时候读的、成功没有 |
+| `fetch-log.json` | 「运行日志」里的最近 500 条 |
+| `card-layout.json` | 卡片的顺序和隐藏了哪些 |
+| `power.json` | 家充桩的状态和每天充了多少电。只能从抓包文件（HAR）导入，程序自己读不到 |
 | `journey-history.json` | 最近行程起终点；「每日行驶路径」改读行程记录后，页面不再使用 |
-| `daily-history.json` | 按天记下的当日里程 |
+| `daily-history.json` | 每天开了多少公里 |
 
 ### 采样说明
 
-- **车况采样时间**：界面显示的 `sample_time` 来自蔚来 API，表示车端上报时刻
-- **历史记录**：每次成功拉取车辆后，按 `soc_status.sample_time` 去重写入 `history.json`
-- **页面刷新**：看板定时重读本地 JSON；后台按行驶/白天/夜间策略调 API
+- **车况时间**：页面上写的是车上报的时间（`sample_time`），不是 NIO Mate 读取的时间。车没有新的上报时，读得再勤时间也不会变
+- **位置和电量的历史**：车有了新的上报才往 `history.json` 里加一条，同一次上报不会重复记
+- **页面刷新**：打开的页面每隔一会儿重新读一次本机的文件，不会因此多请求蔚来；多久读一次蔚来只看上面的读取间隔
 - **历史趋势**：可选近 7 天、近 30 天、近 12 个月或全部，所有图表一起切换；30 天以内按天，更长按月。按月的综合电耗含停车耗电，按每次行程前后的电量算，开满 100 km 才显示；电量和温度从开始使用本应用算起

@@ -184,21 +184,21 @@ Vehicle data can only be read after signing in to a NIO account. Without signing
 
 | Variable | Description |
 |------|------|
-| `NIO_VEHICLE_POLL_DRIVING_SEC` | Interval while driving (seconds, default 900) |
-| `NIO_VEHICLE_POLL_DAY_SEC` | Interval during the day (seconds, default 1800) |
-| `NIO_VEHICLE_POLL_NIGHT_SEC` | Interval at night (seconds, default 3600) |
+| `NIO_VEHICLE_POLL_DRIVING_SEC` | Seconds between readings while driving, 900 by default |
+| `NIO_VEHICLE_POLL_DAY_SEC` | Seconds between readings while parked from 09:00 to 17:00, 1800 by default |
+| `NIO_VEHICLE_POLL_NIGHT_SEC` | Seconds between readings while parked at other times, 3600 by default |
 | `NIO_DRIVE_TRACKING` | Trip recording (default 1. With 0, only the intervals above are used) |
 | `NIO_PAUSED_CARS` | Cars whose automatic reading is paused. Choose them under Settings → Sync & settings → Data reading |
 
-### Swap / order API
+### Swaps and service orders
 
 | Variable | Description |
 |------|------|
-| `NIO_CHANGE_API_URL` | Full URL (POST, including query parameters) |
-| `NIO_CHANGE_ACCESS_TOKEN` | Authorization token |
-| `NIO_CHANGE_POLL_INTERVAL` | Reading interval (seconds, default 86400) |
+| `NIO_CHANGE_API_URL` | Full address of the order API with its parameters, requested with POST. Not needed once you are signed in |
+| `NIO_CHANGE_ACCESS_TOKEN` | Token for reading orders. When empty, the vehicle token is used |
+| `NIO_CHANGE_POLL_INTERVAL` | Seconds between readings of the orders, 86400 (one day) by default |
 
-### Check-in API
+### Check-in
 
 | Variable | Description |
 |------|------|
@@ -206,9 +206,9 @@ Vehicle data can only be read after signing in to a NIO account. Without signing
 | `NIO_CHECKIN_RANDOM` | With `1`, a random time between 09:00 and 22:00, fixed by date, is used each day. When missing, it is always 09:00 |
 | `NIO_RADIO_CHECKIN_AUTO` | With `1`, the NIO Radio listening check-in is completed automatically every day (the API does not verify the listening time), and rewards in the listening calendar that are completed but not collected are collected |
 | `NIO_CHECKIN_API_URL` | GET address for reading the status. Leave empty to use the built-in address |
-| `NIO_CHECKIN_ACCESS_TOKEN` | Token (can be empty to use the vehicle token) |
+| `NIO_CHECKIN_ACCESS_TOKEN` | Token for reading the check-in. When empty, the vehicle token is used |
 
-The connection card shows `checked_in` (whether you checked in today) and `continuous_days` (the number of days in a row).
+Whether you checked in today, and for how many days in a row, is on the connection card under "Full status".
 
 The NIO Radio listening check-in runs in the same schedule as the app check-in. The check-in itself currently gives no points and only adds to the streak. When a reward appears in the listening calendar, it is collected automatically, and physical prizes are left for the app. If the listening check-in fails, it is tried again separately, whether or not the app check-in is done: the interval grows step by step from 5 to 40 minutes, and it continues that day until it succeeds.
 
@@ -294,33 +294,38 @@ Each rewards check also reads, without changing anything, the points balance, th
 
 The reporting rules for browsing tasks come from the official configuration (currently staying for 15 seconds and scrolling to the end). The program waits as the rules require before reporting. There is no usable API for reading group messages, so for mystery boxes from group chats you have to paste the links into `NIO_GROUP_BOX_LINKS`. Signing up for an event requires choosing a session and ticket type and filling in a form, and may take up a place or cost money, so it is not automated. Only events you have already signed up for are checked in automatically.
 
-### Menu bar display
+### Mac menu bar
 
-| Variable | Description |
+`NIO_TRAY_DISPLAY` sets what the menu bar shows, in this order and separated by commas. The default is `soc,range`. You would usually choose it under **Settings → Sync & settings → Menu bar**.
+
+| Name | Shows |
 |------|------|
-| `NIO_TRAY_DISPLAY` | Separated by commas: `soc` `range` `actual_range` `vehicle_state` `mileage` `orders` |
+| `soc` | Battery level |
+| `range` | Rated range |
+| `actual_range` | Actual range |
+| `vehicle_state` | Vehicle state |
+| `mileage` | Odometer |
+| `orders` | Number of orders |
 
 ## Data files
 
 | File | Content |
 |------|------|
 | `nio-mate.db` | Database: position samples, trips, charging and swaps, geofences, journeys and parking spot notes |
-| `vehicle.json` | Latest vehicle status |
-| `change.json` | Service / swap orders |
-| `checkin.json` | Check-in status |
-| `history.json` | History of position and battery level (at most 2000 entries) |
-| `last-fetch.json` | Metadata of vehicle readings |
-| `last-fetch-change.json` | Metadata of swap readings |
-| `last-fetch-checkin.json` | Metadata of check-in readings (including `run_day`) |
-| `fetch-log.json` | Log (at most 500 entries, kept after a restart) |
-| `card-layout.json` | Order and hidden state of cards |
-| `power.json` | Snapshot of the home charger and daily energy by month. It comes from a HAR import, because the program can't sign home charger requests itself |
+| `vehicle.json` | The vehicle status from the latest reading |
+| `change.json` | Swaps and service orders |
+| `checkin.json` | The result of the check-in |
+| `history.json` | Position and battery level of the car's last 2,000 reports |
+| `last-fetch.json`, `last-fetch-change.json`, `last-fetch-checkin.json` | When the vehicle status, the orders and the check-in were last read, and whether that worked |
+| `fetch-log.json` | The last 500 entries of the log |
+| `card-layout.json` | The order of the cards and which ones are hidden |
+| `power.json` | Status of the home charger and the energy of each day. It can only be imported from a captured HAR file, because the program can't read it itself |
 | `journey-history.json` | Start and destination of recent trips; no longer used by the pages now that "Routes by day" reads the trip log |
-| `daily-history.json` | Distance of each day |
+| `daily-history.json` | How far you drove each day |
 
 ### Sampling
 
-- **Sampling time of the vehicle status**: the `sample_time` shown in the interface comes from the NIO API and is the time at which the car reported
-- **History**: after every successful vehicle reading, an entry is written to `history.json`, without duplicates of `soc_status.sample_time`
-- **Page refresh**: the dashboard reads the local JSON again at regular intervals, and the background service calls the API according to the driving, day and night schedule
+- **Time of the vehicle status**: the pages show when the car reported (`sample_time`), not when NIO Mate read it. While the car has nothing new to report, reading more often does not change the time
+- **History of position and battery level**: an entry is added to `history.json` only when the car has reported something new, so one report is never recorded twice
+- **Page refresh**: open pages read the local files again every so often, which does not cause more requests to NIO. How often NIO is asked depends only on the reading intervals above
 - **Trends**: choose the last 7 days, the last 30 days, the last 12 months or everything, and all charts change together. Up to 30 days they are by day, and by month beyond that. The overall energy use by month includes parking, is calculated from the battery level before and after each trip and is only shown from 100 km. Battery level and temperature start when you began using the app
