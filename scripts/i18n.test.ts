@@ -91,7 +91,7 @@ test("每个页面都先选语言再运行程序，服务器上的路径都在",
   }
   assert.match(read("scripts/build-tauri.mjs"), /"i18n\.js"[\s\S]*path\.join\(web, "lang"\)/);
   const docker = read("apps/session/Dockerfile.rust");
-  assert.match(docker, /COPY .*apps\/web\/i18n\.js.* apps\/web\//);
+  assert.match(docker, /COPY apps\/web\/ apps\/web\//);
   assert.match(docker, /COPY apps\/web\/lang\/en\.js apps\/web\/lang\/en\.js/);
 });
 

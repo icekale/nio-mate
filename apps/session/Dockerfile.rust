@@ -5,16 +5,22 @@ WORKDIR /ui
 COPY package*.json ./
 RUN npm ci --omit=dev --ignore-scripts --no-fund --no-audit
 COPY src/ src/
-COPY apps/web/cars/ES6.webp apps/web/cars/
-COPY apps/web/modules/core.js apps/web/modules/poster.js apps/web/modules/
-COPY apps/web/nav.js apps/web/dispatch.js apps/web/skin.js apps/web/accounts.js apps/web/access.js apps/web/i18n.js apps/web/garage.js apps/web/car-status.js apps/web/
+COPY apps/web/ apps/web/
 RUN esbuild src/modules.tsx --jsx=automatic --bundle --minify --splitting --format=esm \
     --target=es2022 --loader:.png=file --loader:.webp=file --outdir=/out/web/react
+# The other pages keep their files and names, only smaller. Of the styles just the spaces and
+# comments go: a shorter way to write a rule could look different in an older browser.
+RUN cp -R apps/web/. /out/web/ && find /out/web -name '*.d.ts' -delete \
+    && esbuild $(find apps/web -name '*.js') --outbase=apps/web --outdir=/out/web \
+        --allow-overwrite --charset=utf8 --minify --target=es2022 \
+    && esbuild $(find apps/web -name '*.css') --outbase=apps/web --outdir=/out/web \
+        --allow-overwrite --charset=utf8 --minify-whitespace
 
 FROM rust:1.95-alpine AS rustbuild
 RUN apk add --no-cache build-base
 WORKDIR /src
 COPY Cargo.toml Cargo.lock ./
+COPY .cargo/ .cargo/
 COPY crates/ crates/
 # The macOS desktop shell is a workspace member, so cargo needs its manifest even though the image
 # never builds it.
@@ -32,7 +38,6 @@ RUN apk add --no-cache tzdata \
     && chown dash:dash /data /keys
 WORKDIR /app
 USER dash
-COPY apps/web/ ./web/
 COPY --from=web /out/ ./
 COPY --from=rustbuild /src/target/release/nio-mated /app/nio-mated
 ENV TZ=Asia/Shanghai NIO_WEB_DIR=/app/web NIO_DATA_DIR=/data NIO_KEYS_DIR=/keys NIO_PORT=17861
