@@ -648,7 +648,7 @@ pub fn save_auth(
     if updates.is_empty() {
         return Ok(());
     }
-    crate::workspace::update_env_file(&job.env_file, &updates)
+    crate::env_file::update_env_file(&job.env_file, &updates)
 }
 
 pub fn save_poll_sec(job: &StockWatchJob, value: Option<&Value>) -> Result<i64, String> {
@@ -658,7 +658,7 @@ pub fn save_poll_sec(job: &StockWatchJob, value: Option<&Value>) -> Result<i64, 
         "NIO_STOCK_WATCH_POLL_SEC".to_string(),
         Value::String(normalized.to_string()),
     );
-    crate::workspace::update_env_file(&job.env_file, &updates)?;
+    crate::env_file::update_env_file(&job.env_file, &updates)?;
     Ok(normalized)
 }
 

@@ -1,306 +1,213 @@
-//! Fetch-log store, mirroring `scripts/fetch-log.ts`.
-//!
-//! Rust jobs append entries to the vehicle-scoped `fetch-log.json` and the workspace serves
-//! `/api/fetch-log` + `/fetch-log` straight from disk; the Node sidecar is no longer involved.
+//! The log under 「运行日志」: what every task read, when, and why it failed. Each car has its own
+//! `fetch-log.json`, and logins never get into it.
 
 use serde_json::{json, Map, Value};
 use std::collections::{BTreeMap, BTreeSet};
-use std::io;
 use std::path::Path;
 use std::sync::atomic::{AtomicU64, Ordering};
-use std::sync::Mutex;
+use std::sync::{Mutex, MutexGuard};
 use std::time::{SystemTime, UNIX_EPOCH};
 
+const FILE: &str = "fetch-log.json";
 pub const MAX_LOGS: usize = 500;
 /// How many entries of each task keep the whole answer. The file is written anew with every entry,
 /// and the answers were most of it. `vehicle.json` and the others have the latest one anyway.
 pub const MAX_RAW: usize = 5;
-const MAX_RAW_JSON_CHARS: usize = 800_000;
-const SENSITIVE_KEY_PARTS: [&str; 6] = [
-    "token",
-    "authorization",
-    "password",
-    "secret",
-    "cookie",
-    "bearer",
-];
-
-static STORE_LOCK: Mutex<()> = Mutex::new(());
-static ID_COUNTER: AtomicU64 = AtomicU64::new(0);
+/// An answer longer than this only shows its beginning.
+const MAX_ANSWER_CHARS: usize = 800_000;
+const MAX_MESSAGE_CHARS: usize = 500;
 
 fn now_ms() -> i64 {
-    SystemTime::now()
-        .duration_since(UNIX_EPOCH)
-        .map(|d| d.as_millis() as i64)
-        .unwrap_or(0)
+    let since = SystemTime::now().duration_since(UNIX_EPOCH);
+    since.map_or(0, |since| since.as_millis() as i64)
 }
 
-fn lock_store() -> std::sync::MutexGuard<'static, ()> {
-    STORE_LOCK
+/// The page tells entries apart by this, also several of one millisecond.
+fn next_id(now: i64) -> String {
+    static COUNT: AtomicU64 = AtomicU64::new(0);
+    let count = COUNT.fetch_add(1, Ordering::Relaxed);
+    format!("{now}-{:x}-{count:x}", std::process::id())
+}
+
+/* ---------- What stays out of the log ---------- */
+
+const HIDDEN: &str = "[redacted]";
+
+/// Whether the value of a field with this name could let someone else into the account.
+pub(crate) fn is_secret(name: &str) -> bool {
+    // In lower case, like the name they are looked for in.
+    const WORDS: [&str; 6] = [
+        "token",
+        "authorization",
+        "password",
+        "secret",
+        "cookie",
+        "bearer",
+    ];
+    let name = name.to_ascii_lowercase();
+    WORDS.iter().any(|word| name.contains(word))
+}
+
+/// `Bearer abc` keeps only its first word, wherever it stands in a text.
+fn hide_bearer(text: &str) -> String {
+    const WORD: &str = "bearer";
+    let lower = text.to_ascii_lowercase();
+    let mut shown = String::with_capacity(text.len());
+    let mut done = 0;
+    while let Some(at) = lower[done..].find(WORD) {
+        let word_end = done + at + WORD.len();
+        let after = &text[word_end..];
+        let token = after.trim_start();
+        if token.is_empty() || token.len() == after.len() {
+            shown.push_str(&text[done..word_end]);
+            done = word_end;
+            continue;
+        }
+        shown.push_str(&text[done..done + at]);
+        shown.push_str("Bearer ");
+        shown.push_str(HIDDEN);
+        let token_len = token.find(char::is_whitespace).unwrap_or(token.len());
+        done = text.len() - token.len() + token_len;
+    }
+    shown + &text[done..]
+}
+
+/// The same for an address or a form, and there also the values of `sign`, `…token` and `…key`.
+fn hide_in_request(text: &str) -> String {
+    let text = hide_bearer(text);
+    let mut shown = String::with_capacity(text.len());
+    let mut rest = text.as_str();
+    while let Some(at) = rest.find(['?', '&']) {
+        let (before, field) = rest.split_at(at + 1);
+        shown.push_str(before);
+        rest = field;
+        let in_name = |ch: char| ch.is_ascii_alphanumeric() || matches!(ch, '_' | '-');
+        let (name, value) = field.split_at(field.find(|ch| !in_name(ch)).unwrap_or(field.len()));
+        let lower = name.to_ascii_lowercase();
+        let secret = lower == "sign" || lower.ends_with("token") || lower.ends_with("key");
+        if secret && value.starts_with('=') {
+            shown.push_str(name);
+            shown.push('=');
+            shown.push_str(HIDDEN);
+            let ends = |ch: char| ch == '&' || ch.is_whitespace();
+            rest = &value[value.find(ends).unwrap_or(value.len())..];
+        }
+    }
+    shown + rest
+}
+
+/// How much is kept of what a task noted down.
+struct Limits {
+    depth: usize,
+    items: usize,
+    chars: usize,
+}
+const NOTES: Limits = Limits {
+    depth: 8,
+    items: 30,
+    chars: MAX_MESSAGE_CHARS,
+};
+/// NIO's own answer stays whole, as it is there to be looked into.
+const ANSWER: Limits = Limits {
+    depth: 64,
+    items: usize::MAX,
+    chars: usize::MAX,
+};
+
+fn clean(value: &Value, limits: &Limits, depth: usize) -> Value {
+    if depth > limits.depth {
+        return "[truncated]".into();
+    }
+    let inner = |value: &Value| clean(value, limits, depth + 1);
+    match value {
+        Value::String(text) => {
+            let text: String = hide_bearer(text).chars().take(limits.chars).collect();
+            text.into()
+        }
+        Value::Array(items) => items.iter().take(limits.items).map(inner).collect(),
+        Value::Object(fields) => {
+            let field = |(name, value): (&String, &Value)| match is_secret(name) {
+                true => (name.clone(), HIDDEN.into()),
+                false => (name.clone(), inner(value)),
+            };
+            Value::Object(fields.iter().map(field).collect())
+        }
+        plain => plain.clone(),
+    }
+}
+
+/// Of a very long answer the beginning, as text.
+fn clean_answer(answer: &Value) -> Value {
+    let answer = clean(answer, &ANSWER, 0);
+    let text = answer.to_string();
+    let length = text.chars().count();
+    if length <= MAX_ANSWER_CHARS {
+        return answer;
+    }
+    // Inside another JSON text, quotes and backslashes take up two characters.
+    let mut room = MAX_ANSWER_CHARS - 200;
+    let fits = |ch: &char| {
+        let takes = if matches!(ch, '"' | '\\') { 2 } else { 1 };
+        let fits = room >= takes;
+        room = room.saturating_sub(takes);
+        fits
+    };
+    json!({
+        "_truncated": true,
+        "originalSizeChars": length,
+        "message": "蔚来的回答太长，只留下开头",
+        "preview": text.chars().take_while(fits).collect::<String>(),
+    })
+}
+
+fn clean_request(request: &Value) -> Value {
+    let text = |name: &str| {
+        let text = request[name].as_str().filter(|text| !text.is_empty());
+        text.map(hide_in_request)
+    };
+    let method = text("method").unwrap_or_else(|| "GET".into());
+    json!({"method": method, "url": text("url"), "body": text("body")})
+}
+
+/// What a task noted down. `apiRequest` and `rawResponse` are what it sent to NIO and got back.
+pub fn clean_detail(detail: &Map<String, Value>) -> Map<String, Value> {
+    let field = |(name, value): (&String, &Value)| {
+        let cleaned = match name.as_str() {
+            "apiRequest" if !value.is_object() => return None,
+            "apiRequest" => clean_request(value),
+            "rawResponse" => clean_answer(value),
+            name if is_secret(name) => HIDDEN.into(),
+            _ => clean(value, &NOTES, 1),
+        };
+        Some((name.clone(), cleaned))
+    };
+    detail.iter().filter_map(field).collect()
+}
+
+/* ---------- The file ---------- */
+
+fn lock() -> MutexGuard<'static, ()> {
+    static FILES: Mutex<()> = Mutex::new(());
+    FILES
         .lock()
         .unwrap_or_else(|poisoned| poisoned.into_inner())
 }
 
-fn next_id(now: i64) -> String {
-    let seq = ID_COUNTER.fetch_add(1, Ordering::Relaxed);
-    let mixed = (now as u64).rotate_left(17)
-        ^ seq.wrapping_mul(0x9e37_79b9_7f4a_7c15)
-        ^ u64::from(std::process::id());
-    format!("{now}-{:x}", mixed & 0xffff_ffff_ffff)
+/// A file that cannot be understood counts as empty.
+fn read(data_dir: &Path) -> Vec<Value> {
+    let text = std::fs::read(data_dir.join(FILE)).unwrap_or_default();
+    let mut logs: Vec<Value> = serde_json::from_slice(&text).unwrap_or_default();
+    logs.drain(..logs.len().saturating_sub(MAX_LOGS));
+    logs
 }
 
-fn is_sensitive_key(key: &str) -> bool {
-    let lower = key.to_ascii_lowercase();
-    SENSITIVE_KEY_PARTS.iter().any(|part| lower.contains(part))
-}
-
-fn ascii_eq_ignore_case(chars: &[char], needle: &str) -> bool {
-    if chars.len() != needle.len() {
-        return false;
-    }
-    chars
-        .iter()
-        .zip(needle.chars())
-        .all(|(a, b)| a.eq_ignore_ascii_case(&b))
-}
-
-/// `message.replace(/Bearer\s+\S+/gi, "Bearer [redacted]")`.
-fn redact_bearer(text: &str) -> String {
-    let chars: Vec<char> = text.chars().collect();
-    let n = chars.len();
-    let mut out = String::with_capacity(text.len());
-    let mut i = 0;
-    while i < n {
-        if i + 6 <= n && ascii_eq_ignore_case(&chars[i..i + 6], "bearer") {
-            let mut j = i + 6;
-            let ws_start = j;
-            while j < n && chars[j].is_whitespace() {
-                j += 1;
-            }
-            if j > ws_start {
-                let token_start = j;
-                while j < n && !chars[j].is_whitespace() {
-                    j += 1;
-                }
-                if j > token_start {
-                    out.push_str("Bearer [redacted]");
-                    i = j;
-                    continue;
-                }
-            }
-        }
-        out.push(chars[i]);
-        i += 1;
-    }
-    out
-}
-
-fn redact_inline_secrets(text: &str) -> String {
-    let first = redact_bearer(text);
-    let chars: Vec<char> = first.chars().collect();
-    let n = chars.len();
-    let mut out = String::with_capacity(first.len());
-    let mut i = 0;
-    while i < n {
-        let c = chars[i];
-        if c == '?' || c == '&' {
-            let key_start = i + 1;
-            let mut j = key_start;
-            while j < n && (chars[j].is_ascii_alphanumeric() || chars[j] == '_' || chars[j] == '-')
-            {
-                j += 1;
-            }
-            if j < n && j > key_start && chars[j] == '=' {
-                let key: String = chars[key_start..j].iter().collect();
-                let lower = key.to_ascii_lowercase();
-                if lower == "sign" || lower.ends_with("token") || lower.ends_with("key") {
-                    out.push(c);
-                    out.push_str(&key);
-                    out.push_str("=[redacted]");
-                    let mut k = j + 1;
-                    while k < n && chars[k] != '&' && !chars[k].is_whitespace() {
-                        k += 1;
-                    }
-                    i = k;
-                    continue;
-                }
-            }
-        }
-        out.push(c);
-        i += 1;
-    }
-    out
-}
-
-pub fn sanitize_log_message(message: &str) -> String {
-    redact_bearer(message).chars().take(500).collect()
-}
-
-pub fn sanitize_detail_value(value: &Value, depth: usize) -> Value {
-    if depth > 8 {
-        return Value::String("[truncated]".to_string());
-    }
-    match value {
-        Value::Null | Value::Number(_) | Value::Bool(_) => value.clone(),
-        Value::String(text) => {
-            Value::String(sanitize_log_message(text).chars().take(2000).collect())
-        }
-        Value::Array(items) => Value::Array(
-            items
-                .iter()
-                .take(30)
-                .map(|item| sanitize_detail_value(item, depth + 1))
-                .collect(),
-        ),
-        Value::Object(map) => {
-            let mut out = Map::new();
-            for (key, val) in map {
-                let next = if is_sensitive_key(key) {
-                    Value::String("[redacted]".to_string())
-                } else {
-                    sanitize_detail_value(val, depth + 1)
-                };
-                out.insert(key.clone(), next);
-            }
-            Value::Object(out)
-        }
-    }
-}
-
-pub fn sanitize_raw_payload_value(value: &Value, depth: usize) -> Value {
-    if depth > 64 {
-        return Value::String("[max depth exceeded]".to_string());
-    }
-    match value {
-        Value::Null | Value::Number(_) | Value::Bool(_) => value.clone(),
-        Value::String(text) => Value::String(redact_bearer(text)),
-        Value::Array(items) => Value::Array(
-            items
-                .iter()
-                .map(|item| sanitize_raw_payload_value(item, depth + 1))
-                .collect(),
-        ),
-        Value::Object(map) => {
-            let mut out = Map::new();
-            for (key, val) in map {
-                let next = if is_sensitive_key(key) {
-                    Value::String("[redacted]".to_string())
-                } else {
-                    sanitize_raw_payload_value(val, depth + 1)
-                };
-                out.insert(key.clone(), next);
-            }
-            Value::Object(out)
-        }
-    }
-}
-
-/// Full API response: redact only sensitive values, then replace oversized payloads with a
-/// preview sized so the serialized wrapper stays within `MAX_RAW_JSON_CHARS`.
-pub fn sanitize_raw_payload(value: &Value) -> Value {
-    let sanitized = sanitize_raw_payload_value(value, 0);
-    let json = serde_json::to_string(&sanitized).unwrap_or_else(|_| "null".to_string());
-    let chars: Vec<char> = json.chars().collect();
-    if chars.len() <= MAX_RAW_JSON_CHARS {
-        return sanitized;
-    }
-    let message = "响应体过大，以下为截断预览（可复制后在编辑器中查看完整文件 data/*.json）";
-    let mut preview_len = MAX_RAW_JSON_CHARS;
-    loop {
-        let preview: String = chars.iter().take(preview_len).collect();
-        let candidate = json!({
-            "_truncated": true,
-            "originalSizeChars": chars.len(),
-            "message": message,
-            "preview": preview,
-        });
-        let len = serde_json::to_string(&candidate)
-            .map(|text| text.chars().count())
-            .unwrap_or(usize::MAX);
-        if len <= MAX_RAW_JSON_CHARS || preview_len == 0 {
-            return candidate;
-        }
-        preview_len = preview_len.saturating_sub(len - MAX_RAW_JSON_CHARS);
-    }
-}
-
-fn sanitize_api_request(value: &Value) -> Option<Value> {
-    let obj = value.as_object()?;
-    let url = match obj.get("url") {
-        Some(Value::String(text)) => Value::String(redact_inline_secrets(text)),
-        Some(other) => other.clone(),
-        None => Value::Null,
-    };
-    let body_raw = match obj.get("body") {
-        Some(Value::String(text)) => Some(text.clone()),
-        _ => match obj.get("bodyPreview") {
-            Some(Value::String(text)) => Some(text.clone()),
-            _ => None,
-        },
-    };
-    let body = match body_raw {
-        Some(text) if !text.is_empty() => Value::String(redact_inline_secrets(&text)),
-        _ => Value::Null,
-    };
-    let method = obj
-        .get("method")
-        .filter(|value| !value.is_null())
-        .cloned()
-        .unwrap_or_else(|| Value::String("GET".to_string()));
-    Some(json!({"method": method, "url": url, "body": body}))
-}
-
-pub fn sanitize_detail(detail: &Map<String, Value>) -> Map<String, Value> {
-    let raw_response = detail.get("rawResponse").cloned();
-    let api_request = detail.get("apiRequest").cloned();
-    let mut rest = detail.clone();
-    rest.remove("rawResponse");
-    rest.remove("apiRequest");
-    let mut out = match sanitize_detail_value(&Value::Object(rest), 0) {
-        Value::Object(map) => map,
-        _ => Map::new(),
-    };
-    if let Some(api_request) = api_request {
-        if let Some(sanitized) = sanitize_api_request(&api_request) {
-            out.insert("apiRequest".to_string(), sanitized);
-        }
-    }
-    if let Some(raw_response) = raw_response {
-        out.insert(
-            "rawResponse".to_string(),
-            sanitize_raw_payload(&raw_response),
-        );
-    }
-    out
-}
-
-fn read_logs_unlocked(data_dir: &Path) -> Vec<Value> {
-    let Ok(text) = std::fs::read_to_string(data_dir.join("fetch-log.json")) else {
-        return Vec::new();
-    };
-    let Ok(Value::Array(items)) = serde_json::from_str::<Value>(&text) else {
-        return Vec::new();
-    };
-    if items.len() > MAX_LOGS {
-        items[items.len() - MAX_LOGS..].to_vec()
-    } else {
-        items
-    }
-}
-
-fn persist_unlocked(data_dir: &Path, logs: &[Value]) -> io::Result<()> {
-    let bytes = serde_json::to_vec(&Value::Array(logs.to_vec()))
-        .map_err(|err| io::Error::new(io::ErrorKind::InvalidData, err))?;
-    nio_auth::write_private_atomic(&data_dir.join("fetch-log.json"), &bytes)
-        .map_err(|err| io::Error::other(err.to_string()))
-}
-
+/// Oldest first.
 pub fn read_logs(data_dir: &Path) -> Vec<Value> {
-    let _guard = lock_store();
-    read_logs_unlocked(data_dir)
+    let _turn = lock();
+    read(data_dir)
 }
 
-/// Append one entry to `<data_dir>/fetch-log.json`, keeping the newest `MAX_LOGS` entries.
+/// Adds an entry and drops the oldest beyond `MAX_LOGS`. Returns its id.
 pub fn append(
     data_dir: &Path,
     slot: &str,
@@ -310,27 +217,25 @@ pub fn append(
 ) -> String {
     let now = now_ms();
     let id = next_id(now);
-    let detail_value = match detail {
-        Some(Value::Object(map)) => Value::Object(sanitize_detail(map)),
-        _ => Value::Null,
-    };
+    let message: String = hide_bearer(message)
+        .chars()
+        .take(MAX_MESSAGE_CHARS)
+        .collect();
     let entry = json!({
         "id": id,
         "at": now,
         "slot": slot,
         "level": level,
-        "message": sanitize_log_message(message),
-        "detail": detail_value,
+        "message": message,
+        "detail": detail.and_then(Value::as_object).map(clean_detail),
     });
-    let _guard = lock_store();
-    let mut logs = read_logs_unlocked(data_dir);
+    let _turn = lock();
+    let mut logs = read(data_dir);
     logs.push(entry);
-    if logs.len() > MAX_LOGS {
-        let excess = logs.len() - MAX_LOGS;
-        logs.drain(0..excess);
-    }
+    logs.drain(..logs.len().saturating_sub(MAX_LOGS));
     drop_old_answers(&mut logs);
-    if let Err(err) = persist_unlocked(data_dir, &logs) {
+    let text = Value::Array(logs).to_string();
+    if let Err(err) = nio_auth::write_private_atomic(&data_dir.join(FILE), text.as_bytes()) {
         eprintln!("[fetch-log] 写入失败: {err}");
     }
     id

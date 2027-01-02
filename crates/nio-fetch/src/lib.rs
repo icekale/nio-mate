@@ -7,18 +7,14 @@ pub mod urls;
 pub mod vehicle;
 pub mod vehicles;
 pub mod whitelist;
-pub mod widget;
 
 pub use client::{HttpRequest, HttpResponse, Renewer, ReqwestTransport, SessionClient, Transport};
 pub use errors::{
-    classify_change_api_failure, classify_session_response, classify_vehicle_api_failure,
-    error_kind_hint, error_kind_label, NioError, NioErrorKind,
+    classify_change_api_failure, classify_session_response, classify_vehicle_api_failure, NioError,
+    NioErrorKind,
 };
-pub use headers::{assert_ascii_header_value, normalize_bearer_token, sanitize_headers};
-pub use poll::{
-    change_poll_interval_sec, is_daytime, min_vehicle_poll_sec, parse_poll_sec, remaining_poll_sec,
-    vehicle_poll_info, vehicle_poll_reason, VehiclePollInfo,
-};
+pub use headers::{header_value, normalize_bearer_token, sanitize_headers};
+pub use poll::{change_poll_interval_sec, parse_poll_sec, vehicle_poll_info, VehiclePollInfo};
 pub use unreached::{is_unreached, reached, unreached};
 pub use urls::{
     firefly_car_list_url, firefly_vehicle_url, login_app_id, md5_hex, onvo_car_list_url,
@@ -33,8 +29,7 @@ pub const CAR_LIST_URL: &str = "https://app.nio.com/app/api/icar/v2/switch/cars"
 pub use vehicle::{
     append_snapshot_history, gcj02_to_wgs84, is_upgrading, map_coords_from_gcj02,
     map_coords_to_gcj02, matches_vehicle, normalize_rvs_payload, snapshot_from_payload,
-    snapshot_history_key, VehicleSnapshot, HISTORY_MAX_POINTS,
+    VehicleSnapshot, HISTORY_MAX_POINTS,
 };
 pub use vehicles::{discover_vehicles_from_payload, ordered_vehicles_from_payload};
 pub use whitelist::{allowed_route, gateway_route_methods, RouteKind, GATEWAY_ORIGIN};
-pub use widget::{compute_widget_sign, widget_canonical_query, WidgetAlgo, WidgetParams};

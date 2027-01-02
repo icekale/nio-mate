@@ -2,8 +2,10 @@ use serde::{Deserialize, Serialize};
 use serde_json::Value;
 use std::f64::consts::PI;
 
+/// How many reports of a car `history.json` keeps.
 pub const HISTORY_MAX_POINTS: usize = 2000;
 
+/// One report of a car, as `history.json` and the database keep it. Zero where the car said nothing.
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub struct VehicleSnapshot {
@@ -18,14 +20,6 @@ pub struct VehicleSnapshot {
     pub outside_temp: f64,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub vehicle_state: Option<f64>,
-}
-
-fn is_valid_gps(lat: f64, lng: f64) -> bool {
-    lat.is_finite()
-        && lng.is_finite()
-        && lat.abs() <= 90.0
-        && lng.abs() <= 180.0
-        && !(lat == 0.0 && lng == 0.0)
 }
 
 /// The Krasovsky ellipsoid that GCJ-02 is defined on: equatorial radius in metres and the square
@@ -96,106 +90,75 @@ fn num(value: Option<&Value>) -> Option<f64> {
     value.and_then(Value::as_f64).filter(|v| v.is_finite())
 }
 
-const RVS_FIELD_MAP: [(&str, &str); 24] = [
-    ("soc", "soc_status"),
-    ("position", "position_status"),
-    ("exterior", "exterior_status"),
-    ("hvac", "hvac_status"),
-    ("door", "door_status"),
-    ("window", "window_status"),
-    ("connection", "connection_status"),
-    ("heating", "heating_status"),
-    ("maintain", "maintain_status"),
-    ("fota", "fota_status"),
-    ("offcar_mode_status", "offcar_mode_status"),
-    ("mode", "mode_status"),
-    ("tyre", "tyre_status"),
-    ("lv_batt", "lv_batt_status"),
-    ("device_status", "device_status"),
-    ("charge_status_order", "charge_status_order"),
-    ("light", "light_status"),
-    ("key", "key_status"),
-    ("special", "special_status"),
-    ("trip_share", "trip_share_status"),
-    ("remote_operate", "remote_operate_status"),
-    ("offcar_power_swap", "offcar_power_swap_status"),
-    ("box", "box_status"),
-    ("frdg", "frdg_status"),
+/// Blocks of the vehicle status that some answers also call by a shorter name, `soc` for
+/// `soc_status`.
+const SHORTENED: [&str; 21] = [
+    "soc",
+    "position",
+    "exterior",
+    "hvac",
+    "door",
+    "window",
+    "connection",
+    "heating",
+    "maintain",
+    "fota",
+    "mode",
+    "tyre",
+    "lv_batt",
+    "light",
+    "key",
+    "special",
+    "trip_share",
+    "remote_operate",
+    "offcar_power_swap",
+    "box",
+    "frdg",
 ];
-
-const RVS_DIRECT_KEYS: [&str; 17] = [
-    "light_status",
-    "key_status",
-    "special_status",
-    "trip_share_status",
-    "nearby_car_ctrl",
-    "power_swap_order",
-    "remote_operate_status",
-    "offcar_power_swap_status",
-    "box_status",
-    "frdg_status",
-    "mix_auth_status",
-    "tyre_status",
-    "window_status",
-    "maintain_status",
-    "lv_batt_status",
+const ALWAYS_WHOLE: [&str; 6] = [
+    "offcar_mode_status",
     "device_status",
     "charge_status_order",
+    "nearby_car_ctrl",
+    "power_swap_order",
+    "mix_auth_status",
 ];
 
-/// Normalizes icar.nio.com RVS status responses into the `data.status.*` shape used by
-/// the dashboard and persisted files (mirrors `normalizeRvsVehiclePayload`).
-pub fn normalize_rvs_payload(payload: &Value) -> Value {
-    let Some(data) = payload.get("data").and_then(Value::as_object) else {
-        return payload.clone();
+/// Puts every block where the pages look for it, in `data.status`. NIO answers that way itself;
+/// ONVO and Firefly put blocks next to `status` or leave it out. A block that is there stays.
+pub fn normalize_rvs_payload(answer: &Value) -> Value {
+    let Some(data) = answer.get("data").and_then(Value::as_object) else {
+        return answer.clone();
     };
-    let mut status = data
-        .get("status")
-        .and_then(Value::as_object)
-        .cloned()
-        .unwrap_or_default();
-    for (from, to) in RVS_FIELD_MAP {
-        if let Some(value) = data.get(from).filter(|v| v.is_object()) {
-            if !status.get(to).is_some_and(Value::is_object) {
-                status.insert(to.to_string(), value.clone());
-            }
+    let inside = data.get("status").and_then(Value::as_object);
+    let mut status = inside.cloned().unwrap_or_default();
+    let mut adopt = |name: &str, called: &str| {
+        let Some(block) = data.get(called).filter(|block| block.is_object()) else {
+            return;
+        };
+        if !status.get(name).is_some_and(Value::is_object) {
+            status.insert(name.to_string(), block.clone());
         }
-        if let Some(value) = data.get(to).filter(|v| v.is_object()) {
-            if !status.get(to).is_some_and(Value::is_object) {
-                status.insert(to.to_string(), value.clone());
-            }
-        }
+    };
+    for short in SHORTENED {
+        let name = format!("{short}_status");
+        adopt(&name, short);
+        adopt(&name, &name);
     }
-    for key in RVS_DIRECT_KEYS {
-        if let Some(value) = data.get(key).filter(|v| v.is_object()) {
-            if !status.get(key).is_some_and(Value::is_object) {
-                status.insert(key.to_string(), value.clone());
-            }
-        }
+    for name in ALWAYS_WHOLE {
+        adopt(name, name);
     }
-    if let Some(vehicle_id) = data
+    if let Some(id) = data
         .get("vehicle_id")
-        .or_else(|| status.get("vehicle_id"))
-        .and_then(Value::as_str)
-        .filter(|v| !v.is_empty())
+        .filter(|id| !matches!(id.as_str(), None | Some("")))
     {
-        if !status.contains_key("vehicle_id") {
-            status.insert(
-                "vehicle_id".to_string(),
-                Value::String(vehicle_id.to_string()),
-            );
-        }
+        status.entry("vehicle_id").or_insert_with(|| id.clone());
     }
-    if status.is_empty() {
-        return payload.clone();
+    let mut answer = answer.clone();
+    if !status.is_empty() {
+        answer["data"]["status"] = Value::Object(status);
     }
-    let mut next_data = data.clone();
-    next_data.insert("status".to_string(), Value::Object(status));
-    let mut next = payload.clone();
-    if let Some(obj) = next.as_object_mut() {
-        obj.insert("data".to_string(), Value::Object(next_data));
-    }
-    next
+    answer
 }
 
 fn status_of(payload: &Value) -> Option<&serde_json::Map<String, Value>> {
@@ -241,95 +204,67 @@ pub fn is_upgrading(payload: &Value) -> bool {
         && matches!(read("fota_status", "fota_status"), Some(3.0 | 4.0))
 }
 
-pub fn snapshot_from_payload(payload: &Value) -> Result<VehicleSnapshot, String> {
-    let status =
-        status_of(payload).ok_or_else(|| "车辆数据缺少 soc_status，无法显示电量".to_string())?;
-    let soc_status = status
-        .get("soc_status")
-        .and_then(Value::as_object)
-        .ok_or_else(|| "车辆数据缺少 soc_status，无法显示电量".to_string())?;
-    let soc = num(soc_status.get("soc"))
-        .ok_or_else(|| "车辆数据缺少 soc_status，无法显示电量".to_string())?;
+/// What the records keep of an answer. Without a battery level it is no report at all.
+pub fn snapshot_from_payload(answer: &Value) -> Result<VehicleSnapshot, String> {
+    let status = status_of(answer);
+    let read = |block: &str, key: &str| num(status?.get(block)?.get(key));
+    let soc = read("soc_status", "soc").ok_or("这次的车况里没有电量")?;
     if !(0.0..=100.0).contains(&soc) {
-        return Err("本次未取得有效电量，保留上次采样".to_string());
+        return Err("这次的电量不对，保留上次的记录".into());
     }
-    let position = status.get("position_status").and_then(Value::as_object);
-    let raw_lat = position.and_then(|p| num(p.get("latitude"))).unwrap_or(0.0);
-    let raw_lng = position
-        .and_then(|p| num(p.get("longitude")))
-        .unwrap_or(0.0);
-    let (lat, lng) = map_coords_from_gcj02(raw_lat, raw_lng);
-    let pos_ts = position
-        .and_then(|p| num(p.get("sample_time")))
-        .unwrap_or(0.0);
-    let soc_ts = num(soc_status.get("sample_time")).unwrap_or(0.0);
-    let has_pos = is_valid_gps(lat, lng);
-    let sampled = if has_pos && pos_ts != 0.0 {
-        pos_ts
-    } else {
-        soc_ts
-    };
-    let ts = if sampled != 0.0 {
-        (if sampled < 1e11 {
-            sampled * 1000.0
-        } else {
-            sampled
-        }) as i64
-    } else {
-        std::time::SystemTime::now()
+    let place = |key: &str| read("position_status", key).unwrap_or(0.0);
+    let (lat, lng) = map_coords_from_gcj02(place("latitude"), place("longitude"));
+    let on_earth = lat.abs() <= 90.0 && lng.abs() <= 180.0 && (lat, lng) != (0.0, 0.0);
+    // Battery and position are reported separately. The position counts, as trips are made of it.
+    let at = |block: &str| read(block, "sample_time").filter(|at| *at != 0.0);
+    let position_at = at("position_status").filter(|_| on_earth);
+    let ts = match position_at.or_else(|| at("soc_status")) {
+        // Some answers give seconds, others milliseconds.
+        Some(seconds) if seconds < 1e11 => (seconds * 1000.0) as i64,
+        Some(millis) => millis as i64,
+        None => std::time::SystemTime::now()
             .duration_since(std::time::UNIX_EPOCH)
-            .map(|d| d.as_millis() as i64)
-            .unwrap_or(0)
+            .map_or(0, |since| since.as_millis() as i64),
     };
-    let exterior = status.get("exterior_status").and_then(Value::as_object);
-    let hvac = status.get("hvac_status").and_then(Value::as_object);
+    let or_zero = |block: &str, key: &str| read(block, key).unwrap_or(0.0);
     Ok(VehicleSnapshot {
         ts,
         soc,
-        range: num(soc_status.get("remaining_range")).unwrap_or(0.0),
-        actual_range: num(soc_status.get("remaining_actual_range")).unwrap_or(0.0),
-        mileage: exterior.and_then(|e| num(e.get("mileage"))).unwrap_or(0.0),
+        range: or_zero("soc_status", "remaining_range"),
+        actual_range: or_zero("soc_status", "remaining_actual_range"),
+        mileage: or_zero("exterior_status", "mileage"),
         lat,
         lng,
-        inside_temp: hvac.and_then(|h| num(h.get("temperature"))).unwrap_or(0.0),
-        outside_temp: hvac
-            .and_then(|h| num(h.get("outside_temperature")))
-            .unwrap_or(0.0),
+        inside_temp: or_zero("hvac_status", "temperature"),
+        outside_temp: or_zero("hvac_status", "outside_temperature"),
         // Installing software is no swap: the car stands.
-        vehicle_state: if is_upgrading(payload) {
-            Some(2.0)
-        } else {
-            exterior.and_then(|e| num(e.get("vehicle_state")))
+        vehicle_state: match is_upgrading(answer) {
+            true => Some(2.0),
+            false => read("exterior_status", "vehicle_state"),
         },
     })
 }
 
-pub fn snapshot_history_key(snapshot: &VehicleSnapshot) -> String {
-    format!(
-        "{}:{}:{}",
-        snapshot.ts,
-        (snapshot.lat * 1e4).round() as i64,
-        (snapshot.lng * 1e4).round() as i64
-    )
+/// A parked car answers with the same report again and again: same time, same place to about ten
+/// metres.
+fn same_report(one: &VehicleSnapshot, other: &VehicleSnapshot) -> bool {
+    let near = |one: f64, other: f64| (one * 1e4).round() == (other * 1e4).round();
+    one.ts == other.ts && near(one.lat, other.lat) && near(one.lng, other.lng)
 }
 
+/// The history with this report, oldest first and no longer than `longest`.
 pub fn append_snapshot_history(
-    stored: &[VehicleSnapshot],
-    current: &VehicleSnapshot,
-    max_points: usize,
+    history: &[VehicleSnapshot],
+    report: &VehicleSnapshot,
+    longest: usize,
 ) -> Vec<VehicleSnapshot> {
-    let key = snapshot_history_key(current);
-    if stored.iter().any(|p| snapshot_history_key(p) == key) {
-        let start = stored.len().saturating_sub(max_points);
-        return stored[start..].to_vec();
+    let mut history = history.to_vec();
+    if !history.iter().any(|known| same_report(known, report)) {
+        history.push(report.clone());
+        history.sort_by_key(|report| report.ts);
     }
-    let mut next = stored.to_vec();
-    next.push(current.clone());
-    next.sort_by_key(|s| s.ts);
-    if next.len() > max_points {
-        next = next[next.len() - max_points..].to_vec();
-    }
-    next
+    history.drain(..history.len().saturating_sub(longest));
+    history
 }
 
 #[cfg(test)]
@@ -423,5 +358,58 @@ mod tests {
         assert!(status.get("door_status").is_some());
         assert!(status.get("special_status").is_some());
         assert_eq!(snapshot_from_payload(&normalized).unwrap().soc, 50.0);
+    }
+
+    #[test]
+    fn the_history_takes_each_report_once() {
+        let report = |ts: i64, lat: f64| VehicleSnapshot {
+            ts,
+            soc: 50.0,
+            range: 300.0,
+            actual_range: 250.0,
+            mileage: 1000.0,
+            lat,
+            lng: 121.0,
+            inside_temp: 20.0,
+            outside_temp: 10.0,
+            vehicle_state: None,
+        };
+        let days = |history: &[VehicleSnapshot]| history.iter().map(|r| r.ts).collect::<Vec<_>>();
+        let history =
+            append_snapshot_history(&[report(1, 31.0), report(3, 31.0)], &report(2, 31.0), 9);
+        assert_eq!(days(&history), [1, 2, 3], "in order of time");
+        // The position of a parked car trembles by a metre or so.
+        let same = append_snapshot_history(&history, &report(2, 31.00001), 9);
+        assert_eq!(same, history);
+        let moved = append_snapshot_history(&history, &report(2, 31.001), 9);
+        assert_eq!(days(&moved), [1, 2, 2, 3]);
+        assert_eq!(
+            days(&append_snapshot_history(&history, &report(4, 31.0), 3)),
+            [2, 3, 4]
+        );
+    }
+
+    #[test]
+    fn a_report_needs_a_battery_level_and_takes_the_time_of_the_position() {
+        let at = |soc: Value, position: Value| {
+            snapshot_from_payload(&json!({"data": {"status": {
+                "soc_status": {"soc": soc, "sample_time": 1_767_000_000},
+                "position_status": position,
+            }}}))
+        };
+        assert_eq!(
+            at(json!(null), json!({})).unwrap_err(),
+            "这次的车况里没有电量"
+        );
+        assert_eq!(
+            at(json!(101), json!({})).unwrap_err(),
+            "这次的电量不对，保留上次的记录"
+        );
+        let place =
+            json!({"latitude": 31.2, "longitude": 121.4, "sample_time": 1_767_000_060_000_i64});
+        assert_eq!(at(json!(50), place).unwrap().ts, 1_767_000_060_000);
+        // Without a place, its time says nothing.
+        let nowhere = json!({"latitude": 0, "longitude": 0, "sample_time": 1_767_000_060_000_i64});
+        assert_eq!(at(json!(50), nowhere).unwrap().ts, 1_767_000_000_000);
     }
 }

@@ -66,80 +66,50 @@ fn ensure_config_file(data_dir: &Path) {
     let _ = std::fs::write(&env_file, DEFAULT_CONFIG);
 }
 
-fn fmt_number(value: Option<f64>) -> Option<String> {
-    let value = value?;
-    if !value.is_finite() {
-        return None;
-    }
-    if value.fract() == 0.0 {
-        Some(format!("{}", value as i64))
-    } else {
-        Some(format!("{value:.1}"))
-    }
-}
-
-/// Port of `src/lib/tray-display.ts::buildTrayTitle` for the menu-bar title, from `/api/tray`.
+/// The text next to the menu bar icon, from `/api/tray`: what the owner chose to see, in that order.
 /// Empty without data, which leaves only the icon.
-fn build_tray_title(tray: &serde_json::Value) -> String {
-    let num = |key: &str| tray["vehicle"][key].as_f64();
-    let soc = num("soc");
-    let range = num("range");
-    let actual = num("actualRange");
-    let state = num("vehicleState");
-    let mileage = num("mileage");
-    let orders = tray["orders"].as_u64();
-    let display = tray["display"].as_str().filter(|text| !text.is_empty());
-    let display = display.unwrap_or("soc,range");
-    let mut parts = Vec::new();
-    for field in display.split(',').map(str::trim) {
-        match field {
-            "soc" => {
-                if let Some(v) = fmt_number(soc) {
-                    parts.push(format!("{v}%"));
-                }
-            }
-            "range" => {
-                if let Some(v) = fmt_number(range) {
-                    parts.push(format!("{v}km"));
-                }
-            }
-            "actual_range" => {
-                if let Some(v) = fmt_number(actual) {
-                    parts.push(format!("{v}km"));
-                }
-            }
-            "vehicle_state" => {
-                if let Some(v) = state {
-                    // NIO may keep reporting 3 for a parked car that does not charge.
-                    let idle = v == 3.0 && num("chargeState").is_some_and(|charge| charge != 1.0);
-                    let label = match if idle { 2 } else { v as i64 } {
-                        0 => "未知",
-                        1 => "行驶中",
-                        2 => "已驻车",
-                        3 => "充电中",
-                        4 => "换电中",
-                        _ => "状态",
-                    };
-                    parts.push(words::say(label));
-                }
-            }
-            "mileage" => {
-                if let Some(v) = fmt_number(mileage) {
-                    parts.push(format!("{v}km"));
-                }
-            }
-            "orders" => {
-                if let Some(v) = orders {
-                    parts.push(match words::in_english() {
-                        true => format!("{v} orders"),
-                        false => format!("{v}单"),
-                    });
-                }
-            }
-            _ => {}
-        }
-    }
-    parts.join(" · ")
+fn menu_bar_title(tray: &serde_json::Value) -> String {
+    let car = |key: &str| tray["vehicle"][key].as_f64();
+    let number = |key: &str, unit: &str| {
+        let value = car(key)?;
+        let decimals = usize::from(value.fract() != 0.0);
+        Some(format!("{value:.decimals$}{unit}"))
+    };
+    let state = || {
+        let state = car("vehicleState")?;
+        // NIO may keep reporting 3 for a parked car that does not charge.
+        let idle = state == 3.0 && car("chargeState").is_some_and(|charge| charge != 1.0);
+        Some(words::say(match state as i64 {
+            3 if idle => "已驻车",
+            0 => "未知",
+            1 => "行驶中",
+            2 => "已驻车",
+            3 => "充电中",
+            4 => "换电中",
+            _ => "状态",
+        }))
+    };
+    let orders = || {
+        let count = tray["orders"].as_u64()?;
+        let unit = if words::in_english() {
+            " orders"
+        } else {
+            "单"
+        };
+        Some(format!("{count}{unit}"))
+    };
+    let chosen = tray["display"].as_str().filter(|text| !text.is_empty());
+    let shown = chosen.unwrap_or("soc,range").split(',');
+    let shown = shown.filter_map(|name| match name.trim() {
+        "soc" => number("soc", "%"),
+        "range" => number("range", "km"),
+        "actual_range" => number("actualRange", "km"),
+        "vehicle_state" => state(),
+        "mileage" => number("mileage", "km"),
+        "orders" => orders(),
+        _ => None,
+    });
+    shown.collect::<Vec<_>>().join(" · ")
 }
 
 /// When the login, the settings and every car's latest results were last written.
@@ -194,7 +164,7 @@ fn spawn_watchers(app: tauri::AppHandle, state: Arc<AppState>, data_dir: PathBuf
                 state.data_updated();
             }
             last_read = read;
-            let title = build_tray_title(&tray);
+            let title = menu_bar_title(&tray);
             if title != last_title {
                 if let Some(tray) = state.panel.tray() {
                     let _ = tray.set_title(Some(&title));
@@ -560,9 +530,9 @@ mod tests {
 
     #[test]
     fn the_menu_bar_shows_only_the_icon_without_data() {
-        assert_eq!(build_tray_title(&json!({})), "");
+        assert_eq!(menu_bar_title(&json!({})), "");
         let tray = json!({ "vehicle": { "soc": 72, "range": 433 } });
-        assert_eq!(build_tray_title(&tray), "72% · 433km");
+        assert_eq!(menu_bar_title(&tray), "72% · 433km");
     }
 
     #[test]
