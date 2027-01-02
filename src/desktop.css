@@ -95,6 +95,12 @@ html.desktop {
 .vehicle-facts dd { margin: 2px 0 0; font-weight: 600; overflow-wrap: anywhere; }
 .vehicle-facts .warn { background: linear-gradient(var(--amber-soft), var(--amber-soft)), var(--card-solid); }
 .vehicle-facts .warn dd { color: var(--amber-text); }
+.free-swaps { display: flex; align-items: center; gap: 12px; width: 100%; margin-top: 10px; padding: 10px 15px; border: 1px solid var(--stroke); border-radius: var(--radius-block); background: var(--card-solid); color: inherit; font-size: inherit; text-align: left; }
+.free-swaps span { flex: none; color: var(--muted); font-size: var(--size-small); }
+.free-swaps strong { min-width: 0; font-weight: 600; }
+.free-swaps .symbol { margin-left: auto; color: var(--muted); }
+.free-swaps.warn { border-color: transparent; background: linear-gradient(var(--amber-soft), var(--amber-soft)), var(--card-solid); }
+.free-swaps.warn :is(span, strong) { color: var(--amber-text); }
 .vehicle-groups { display: grid; grid-auto-columns: minmax(0, 1fr); grid-auto-flow: column; gap: 20px; margin-top: 24px; }
 /* 放不下三张时两张一行，多出来的一张占满 */
 @container (max-width: 900px) {

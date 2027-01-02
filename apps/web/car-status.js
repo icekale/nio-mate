@@ -1,4 +1,4 @@
-/* 车现在的情况怎么写：在做什么、六项车况、停在哪里。网页首页、Mac 应用的概览、菜单栏面板和全部车况共用 */
+/* 车现在的情况怎么写：在做什么、六项车况、停在哪里、免费换电还剩几次。网页首页、Mac 应用的概览、菜单栏面板和全部车况共用 */
 import { locale, t } from './i18n.js';
 import { standingText } from './dispatch.js';
 import { chargeEnd } from './modules/core.js';
@@ -144,4 +144,27 @@ export function parkedAt(data, standing, now = Date.now()) {
   if (!isParked(data) || !standing?.parkedSince) return { text: t`在地图上查看位置`, href };
   const since = standingText(standing, now);
   return { text: standing.place ? t`停在 ${standing.place} · ${since}` : t`停了 ${since}`, href };
+}
+
+/** 和到期提醒一样，最后 3 天才算快到期，见 expiring_swaps.rs */
+const SOON = 3;
+
+/** 车况下面的一行：免费换电还剩几次、哪天到期。`perk` 是换电档案里的权益；没有、不限次数或已经过期时为 null。
+    `old` 是已暂停或登录失效的车，次数是旧的，不据此提醒 */
+export function freeSwaps(perk, old = false, now = Date.now()) {
+  if (perk?.left == null) return null;
+  // 异地加电充电也算次数，照蔚来的叫法写
+  const label = perk.name.includes('异地') ? t`异地加电‖首页` : t`免费换电`;
+  if (!perk.last) return { label, value: perk.left ? t`还剩 ${perk.left} 次` : t`已用完`, warn: false };
+  const today = Math.floor((now + 288e5) / 864e5);
+  const days = Date.parse(perk.last) / 864e5 - today;
+  if (days < 0) return null;
+  const [year, month, date] = perk.last.split('-').map(Number);
+  const day = year === new Date(today * 864e5).getUTCFullYear() ? t`${month} 月 ${date} 日` : t`${year} 年 ${month} 月 ${date} 日`;
+  return { label, warn: !old && perk.left > 0 && days <= SOON,
+    value: !perk.left ? t`已用完 · 这一期到 ${day}`
+      : days === 0 ? t`还剩 ${perk.left} 次 · 今天到期`
+        : days === 1 ? t`还剩 ${perk.left} 次 · 明天到期`
+          : days <= SOON ? t`还剩 ${perk.left} 次 · 还有 ${days} 天到期`
+            : t`还剩 ${perk.left} 次 · ${day}到期` };
 }

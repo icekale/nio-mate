@@ -1,7 +1,7 @@
-/* 首页要另外去读的：车现在的情况、车主的照片、最近动态、本月用车、账号里的每辆车 */
+/* 首页要另外去读的：车现在的情况、免费换电还剩几次、最近动态、本月用车、账号里的每辆车 */
 import { english, locale, t } from './i18n.js';
 import { may } from './access.js';
-import { carFacts, parkedAt, stateLine } from './car-status.js';
+import { carFacts, freeSwaps, parkedAt, stateLine } from './car-status.js';
 import { chargePlan, planTones } from './dispatch.js';
 import { carLabel, rows } from './garage.js';
 import { createApi, importView, make, socText } from './modules/core.js';
@@ -123,7 +123,7 @@ function drawImport(progress) {
   ]);
 }
 
-/** 车名下面在做什么、停在哪里，和下面一排六项车况。还没读到的写“…” */
+/** 车名下面在做什么、停在哪里，和下面一排六项车况、免费换电。还没读到的写“…” */
 function drawStatus() {
   const get = id => document.getElementById(id);
   const { vehicle } = data;
@@ -139,6 +139,13 @@ function drawStatus() {
     drawnFacts = written;
     rows('facts', facts.map(({ label, value }) => [label, vehicle === undefined ? '…' : value]));
     for (const [i, { warn }] of facts.entries()) get('facts').children[i].classList.toggle('warn', warn);
+  }
+  const swaps = freeSwaps(data.archive?.perk, car?.paused);
+  const line = get('free-swaps');
+  line.hidden = !swaps;
+  if (swaps) {
+    [line.children[0].textContent, line.children[1].textContent] = [swaps.label, swaps.value];
+    line.classList.toggle('warn', swaps.warn);
   }
 }
 
@@ -178,15 +185,16 @@ async function load() {
     keep({ vehicle });
     drawStatus();
   });
-  const [progress, dispatch, tray, drives, energy, stats] = await Promise.all([
+  const [progress, dispatch, tray, drives, energy, stats, archive] = await Promise.all([
     all && api('/api/import-progress').catch(() => null),
     read('/api/dispatch', 'dispatch'), api('/api/tray').catch(() => null), all && read('/api/drives?limit=1', 'drives'),
     all && read('/api/energy-sessions?limit=1', 'sessions'), all && read('/api/statistics', 'statistics'),
+    all && read('/api/swap-archive', 'archive'),
   ]);
   if (id !== request) return;
   if (progress) drawImport(progress.progress);
   // 这次没读到的继续用上次的
-  keep({ dispatch, tray, drives, energy, stats });
+  keep({ dispatch, tray, drives, energy, stats, archive });
   await now;
   if (id === request) draw();
 }

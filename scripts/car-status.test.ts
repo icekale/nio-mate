@@ -1,7 +1,8 @@
 import assert from "node:assert/strict";
 import test from "node:test";
-import { carFacts, parkedAt, stateLine } from "../apps/web/car-status.js";
+import { carFacts, freeSwaps, parkedAt, stateLine } from "../apps/web/car-status.js";
 import type { CarStanding } from "../apps/web/dispatch.js";
+import type { PerkUse } from "../src/lib/swap-archive";
 import type { VehicleResponse } from "../src/lib/vehicle";
 
 const now = Date.parse("2027-01-01T20:00:00+08:00"), HOUR = 3600_000;
@@ -33,4 +34,21 @@ test("已暂停或登录失效的车读数是旧的，照样列出但不提醒",
   assert.deepEqual(warned(false), ["车锁", "胎压"]);
   assert.deepEqual(warned(true), []);
   assert.equal(carFacts(unlocked, true)[0].value, "没锁");
+});
+
+test("免费换电写明还剩几次、哪天到期，最后 3 天提醒", () => {
+  const perk = (left: number | null, last: string | null = "2027-01-19", name = "免费换电") => ({ name, left, last }) as PerkUse;
+  const line = (value: PerkUse | null, at: string, old = false) => {
+    const found = freeSwaps(value, old, Date.parse(at + "+08:00"));
+    return found && [found.label, found.value, found.warn].join("|");
+  };
+  assert.equal(line(perk(4), "2027-01-15T23:59:00"), "免费换电|还剩 4 次 · 1 月 19 日到期|false");
+  assert.equal(line(perk(4), "2027-01-16T00:00:00"), "免费换电|还剩 4 次 · 还有 3 天到期|true");
+  assert.equal(line(perk(1), "2027-01-19T23:59:00"), "免费换电|还剩 1 次 · 今天到期|true");
+  assert.equal(line(perk(1), "2027-01-20T00:00:00"), null, "过期后，新一期的次数还没读到");
+  assert.equal(line(perk(0), "2027-01-18T12:00:00"), "免费换电|已用完 · 这一期到 1 月 19 日|false");
+  assert.equal(line(perk(4), "2027-01-18T12:00:00", true), "免费换电|还剩 4 次 · 明天到期|false", "已暂停的车次数是旧的");
+  assert.equal(line(perk(2, "2027-01-19", "全年异地加电"), "2026-12-20T12:00:00"), "异地加电|还剩 2 次 · 2027 年 1 月 19 日到期|false");
+  assert.equal(line(perk(2, null), "2027-01-18T12:00:00"), "免费换电|还剩 2 次|false");
+  for (const none of [null, perk(null)]) assert.equal(line(none, "2027-01-18T12:00:00"), null);
 });
