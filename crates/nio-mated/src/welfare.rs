@@ -545,7 +545,7 @@ pub fn auto_flags(env: &BTreeMap<String, String>) -> Vec<&'static str> {
         flags.push("自动浏览");
     }
     if env_is_one(env, "NIO_WELFARE_AUTO_DAILY") {
-        flags.push("自动逛商城与领取日签卡");
+        flags.push("自动逛商城与补领日签卡");
     }
     if env_is_one(env, "NIO_MYSTERY_BOX_AUTO_OPEN") {
         flags.push("自动开盒");

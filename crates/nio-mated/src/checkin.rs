@@ -1307,30 +1307,45 @@ fn card_missing(account_dir: &Path, now: i64) -> bool {
         && read_day_meta(account_dir, CARD_META_FILE, &local_day_key(now))["ok"] != true
 }
 
-/// Fetches the card that comes with today's check-in, once a day. Never fails the caller: the
+/// Looks after the card that comes with today's check-in, once a day. Never fails the caller: the
 /// check-in itself is done by then.
 pub async fn run_card_step_with<T: Transport>(transport: &T, job: &CheckinJob, now: i64) {
+    use crate::sign_card::{claim_sign_cards_with, Popup};
     if !card_missing(&job.account_dir, now) {
         return;
     }
     let day = local_day_key(now);
-    let (claimed, error) = match crate::sign_card::claim_sign_cards_with(transport, job, &day).await
-    {
+    let (claimed, popup, error) = match claim_sign_cards_with(transport, job, &day).await {
         Ok(cards) => {
             let missing = || "今天的日签卡还没有发放".to_string();
             let error = match cards.errors.is_empty() {
                 true => (!cards.today).then(missing),
                 false => Some(cards.errors.join("；")),
             };
-            (cards.claimed, error)
+            (cards.claimed, cards.popup, error)
         }
-        Err(err) => (Vec::new(), Some(err.message)),
+        Err(err) => (Vec::new(), None, Some(err.message)),
     };
     let file = CARD_META_FILE;
     record_day_run(&job.account_dir, file, "sign_card", now, error.as_deref());
     if !claimed.is_empty() {
         let message = format!("日签卡已领取 · {}", claimed.join("、"));
         post_checkin_fetch_log(&job.data_dir, "success", &message);
+    }
+    let told = match popup {
+        Some(Popup::Marked) => Some(("success", "已告诉蔚来今天的日签卡看过了".to_string())),
+        Some(Popup::NotMarked(why)) => {
+            let text = format!("没能告诉蔚来今天的日签卡看过了，APP 里可能还会弹出：{why}");
+            Some(("error", text))
+        }
+        // Said once, not again each time a card of an earlier day is tried.
+        Some(Popup::Seen) if error.is_none() => {
+            Some(("success", "今天的日签卡已送达，不用再收下".to_string()))
+        }
+        _ => None,
+    };
+    if let Some((level, message)) = told {
+        post_checkin_fetch_log(&job.data_dir, level, &message);
     }
     if let Some(error) = error {
         post_checkin_fetch_log(&job.data_dir, "error", &format!("日签卡没有领到：{error}"));

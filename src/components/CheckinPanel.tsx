@@ -18,7 +18,7 @@ const CHECKIN_TEXTS: CheckinKey[] = ["NIO_GROUP_BOX_LINKS", "NIO_ACTIVITY_IDS", 
 /** 名称和一行说明 */
 type Switch = [CheckinKey, string, string?];
 const DAILY_SWITCHES: Switch[] = [
-  ["NIO_CHECKIN_AUTO", t`每天自动签到`, t`蔚来 App 积分签到，并领取日签卡`],
+  ["NIO_CHECKIN_AUTO", t`每天自动签到`, t`蔚来 App 积分签到，补领没送达的日签卡并标记为看过`],
   ["NIO_CHECKIN_RANDOM", t`随机时间签到`, t`每天 09:00–22:00 之间随机选一个时间`],
   ["NIO_RADIO_CHECKIN_AUTO", t`NIO Radio 收听签到`, t`没有积分，只累计连续天数`],
   ["NIO_WELFARE_AUTO_COMPENSATE", t`自动补签昨天`, t`蔚来允许补签时才用，会消耗补签卡`],
@@ -27,7 +27,7 @@ const REWARD_SWITCHES: Switch[] = [
   ["NIO_WELFARE_AUTO_CLAIM", t`自动领取福利奖励`, t`签到和福利任务里可领取的奖励`],
   ["NIO_WELFARE_AUTO_CLAIM_CENTER", t`自动领取任务中心和社群奖励`, t`只领已经达成、还没领的`],
   ["NIO_WELFARE_AUTO_BROWSE", t`自动完成浏览和分享任务`, t`文章、视频、海报和活动页，只上报，不会真的分享；奖励由上面两个开关领取`],
-  ["NIO_WELFARE_AUTO_DAILY", t`自动逛惊喜商城打卡`, t`同时领取日签卡、确认奖励弹窗`],
+  ["NIO_WELFARE_AUTO_DAILY", t`自动逛惊喜商城打卡`, t`同时补领没送达的日签卡、确认奖励弹窗`],
 ];
 const BOX_SWITCHES: Switch[] = [
   ["NIO_MYSTERY_BOX_AUTO_OPEN", t`自动打开盲盒`, t`福利奖励里的盲盒，设备指纹自动生成`],

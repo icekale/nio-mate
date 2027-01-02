@@ -24,6 +24,7 @@
   ["换电券 有货", "Swap voucher in stock"],
   ["车辆未上锁\n（08:05 的消息，当时没有发出去）", "Car not locked\n(from 08:05, could not be sent then)"],
   ["签到提交 HTTP 500", "Check-in HTTP 500"],
+  ["没能告诉蔚来今天的日签卡看过了，APP 里可能还会弹出：日签卡接口 HTTP 502", "Could not tell NIO that today's daily card was seen. The app may still show it: Daily card API HTTP 502"],
   ["不能写入这个目录：没有权限", "Can't write to this folder: no permission"],
   ["读取车辆列表失败：连不上 app.nio.com，请检查运行 NIO Mate 的设备能否上网", "The list of cars could not be read: Can't reach app.nio.com. Check that the device running NIO Mate is online"],
   ["拉取失败：app.nio.com 没有及时回应，请检查网络或稍后再试", "Reading failed: app.nio.com did not answer in time. Check the network or try again later"],
