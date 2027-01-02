@@ -20,7 +20,7 @@
 </p>
 
 <p align="center">
-  <img alt="Version" src="https://img.shields.io/badge/version-2.17.1-16a34a">
+  <img alt="Version" src="https://img.shields.io/badge/version-2.18.0-16a34a">
   <img alt="macOS" src="https://img.shields.io/badge/macOS-14%2B-111827">
   <img alt="Docker" src="https://img.shields.io/badge/Docker-amd64%20%7C%20arm64-2496ED">
   <img alt="License" src="https://img.shields.io/badge/license-AGPL--3.0-blue">
@@ -333,7 +333,7 @@ The development server forwards `/api` and `/data` to `http://localhost:17861`. 
 
 ## Changelog
 
-### Unreleased
+### v2.18.0
 
 - **The timeline remembers what you chose**: the period, the record type and "Only show a summary of each day" are still there when you come back from another page, and go back to the defaults once you close the page. Before, it always returned to the last 30 days with every record listed.
 - **Dates on the timeline are easier to read**: the year is only written where it changes, not on every day, and days without driving no longer have a larger date than the others.

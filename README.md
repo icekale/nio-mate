@@ -20,7 +20,7 @@
 </p>
 
 <p align="center">
-  <img alt="Version" src="https://img.shields.io/badge/version-2.17.1-16a34a">
+  <img alt="Version" src="https://img.shields.io/badge/version-2.18.0-16a34a">
   <img alt="macOS" src="https://img.shields.io/badge/macOS-14%2B-111827">
   <img alt="Docker" src="https://img.shields.io/badge/Docker-amd64%20%7C%20arm64-2496ED">
   <img alt="License" src="https://img.shields.io/badge/license-AGPL--3.0-blue">
@@ -330,7 +330,7 @@ npm run dev
 
 ## 更新日志
 
-### 未发布
+### v2.18.0
 
 - **记录时间线记住上次的选择**：选过的时间段、类型和「只看每天的汇总」，切到别的页面再回来还在，关掉页面后恢复默认。以前每次回来都变回近 30 天、列出每条记录。
 - **记录时间线的日期更好认**：年份只在换年的那一天写一次，不再每天重复；没开车那几天的日期和其他日子一样大。
