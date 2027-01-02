@@ -530,6 +530,16 @@ test("从应用打开反馈页时，带来的安装方式都能选上", () => {
   assert.deepEqual(values[1], values[0]);
 });
 
+test("反馈页的提示里有应用认识的每种车型，版本从更新页读", () => {
+  const models = [...read("apps/web/garage.js").match(/const models = new Set\(\[([^\]]+)\]/)![1].matchAll(/'([^']+)'/g)].map(([, model]) => model);
+  assert.ok(models.length > 10);
+  const [chinese, english] = each("feedback.html").map(([, page]) => [...page.matchAll(/<option value="([^"]+)"/g)].map(([, value]) => value.split(" ").at(-1)!.replace("萤火虫", "Firefly")));
+  assert.deepEqual(english, chinese);
+  for (const model of models) assert.ok(chinese.includes(model), model);
+  // 反馈页取 .log h3 开头的文字
+  for (const [folder, page] of each("updates.html")) assert.match(page, /<ol class="log">\s*<li><div><h3>v[\d.]+<small>/, folder);
+});
+
 test("英文反馈页不显示接收函数的中文说明", () => {
   const page = pages.get("en/feedback.html")!, known = page.match(/reasons = \{([^}]+)\}/)![1];
   const sent = new Set([...read("deploy/edgeone/feedback.js").matchAll(/answer\((\d+), \{ error: '[^']/g)].map(([, status]) => status));
