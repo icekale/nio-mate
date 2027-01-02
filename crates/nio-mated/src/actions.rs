@@ -120,6 +120,22 @@ fn finish(state: &Arc<AppState>, notice: &str) {
     core.session.finish_visit();
 }
 
+/// Says what could not be read until that works again, also when it is read in the background.
+fn refresh_failed(state: &Arc<AppState>, what: &str, message: &str, login: Option<&SavedLogin>) {
+    let mut core = state.core.lock().unwrap();
+    // Any answer shows that the network is back. Another problem is about this car; without a car
+    // it stays until the next refresh.
+    let car = (!nio_fetch::is_unreached(message)).then(|| {
+        let car = login.and_then(|login| Some((login, login.vehicle_id.as_deref()?)));
+        car.map_or(String::new(), |(login, car)| {
+            core.session.car_key(login, car)
+        })
+    });
+    core.session
+        .refresh_failed(format!("{what}失败：{message}"), car);
+    core.session.finish_visit();
+}
+
 /// ONVO cars have a 60 kWh standard pack or an 85 kWh long-range pack. Until the owner
 /// enters a capacity, drives and charges need a sensible starting point: L80/L90 are 85 kWh,
 /// L60 defaults to 60 kWh. Firefly launched with 42.1 kWh; its later 60 kWh pack cannot be told
@@ -272,6 +288,7 @@ async fn read_cars(
             account.missing_cars = missing;
         }
     });
+    core.session.settle_notice(None);
     Ok(())
 }
 
@@ -488,7 +505,10 @@ async fn complete_login(
             let _ = poll_shown(state, config, login.and_then(|login| login.vehicle_id)).await;
             finish(state, "");
         }
-        Err(err) => finish(state, &err.message),
+        Err(err) => {
+            let login = state.core.lock().unwrap().session.login_of_account(&key);
+            refresh_failed(state, "读取车辆列表", &err.message, login.as_ref());
+        }
     }
 }
 
@@ -540,20 +560,25 @@ pub async fn execute_action(state: &Arc<AppState>, action: SessionAction, config
                         }
                     });
                 }
-                finish(state, &err.message);
+                refresh_failed(state, "读取车辆列表", &err.message, Some(&login));
                 return;
             }
             let vehicle_id = login.vehicle_id.clone().or_else(|| {
                 let core = state.core.lock().unwrap();
                 core.session.login_of_account(&key)?.vehicle_id
             });
-            let notice = match poll_shown(state, config, vehicle_id).await {
-                Ok(()) => String::new(),
-                Err(message) => format!("车况更新失败：{message}"),
+            let login = SavedLogin {
+                vehicle_id: vehicle_id.clone(),
+                ..*login
             };
-            let mut core = state.core.lock().unwrap();
-            core.session.notice = notice;
-            core.session.finish_visit();
+            match poll_shown(state, config, vehicle_id).await {
+                Ok(()) => {
+                    let mut core = state.core.lock().unwrap();
+                    core.session.notice.clear();
+                    core.session.finish_visit();
+                }
+                Err(message) => refresh_failed(state, "车况更新", &message, Some(&login)),
+            }
         }
         SessionAction::Renew(key) => {
             state.core.lock().unwrap().session.notice.clear();

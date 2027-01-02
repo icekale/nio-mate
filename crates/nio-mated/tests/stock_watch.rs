@@ -1442,3 +1442,25 @@ async fn an_alert_of_the_quiet_hours_survives_an_answer_without_the_product() {
     assert_eq!(read_json(&queue).as_array().unwrap().len(), 1);
     std::fs::remove_dir_all(root).unwrap();
 }
+
+#[tokio::test]
+async fn a_shop_that_cannot_be_reached_is_named_without_the_address() {
+    let _guard = test_lock().lock().await;
+    let root = temp_root("unreached");
+    let login = [
+        (
+            "NIO_STOCK_WATCH_API_URL",
+            "http://127.0.0.1:1/goodsDetail?key=secret",
+        ),
+        ("NIO_STOCK_WATCH_TOKEN", "tok_fake_123"),
+    ];
+    let job = job_with(&root, &swap_env(&login), None);
+    let state = run_stock_watch_check(&job, Some("swap"), false)
+        .await
+        .unwrap();
+    assert_eq!(
+        state.items[0].error.as_deref(),
+        Some("连不上 127.0.0.1，请检查运行 NIO Mate 的设备能否上网")
+    );
+    std::fs::remove_dir_all(root).unwrap();
+}

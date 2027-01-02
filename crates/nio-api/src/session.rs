@@ -44,6 +44,9 @@ pub struct SessionCore {
     settings: Option<String>,
     pub phase: Phase,
     pub notice: String,
+    /// The notice a failed refresh left, and the car whose next reading settles it. Without a car
+    /// it was the network, and any answer does.
+    passing: Option<(String, Option<String>)>,
     /// The last reading of each car, by its key.
     readings: BTreeMap<String, Value>,
     pub restored: bool,
@@ -84,6 +87,7 @@ impl SessionCore {
             settings: None,
             phase: Phase::Idle,
             notice: String::new(),
+            passing: None,
             readings: BTreeMap::new(),
             alerts: Vec::new(),
             keepers: Keepers::new(),
@@ -205,6 +209,7 @@ impl SessionCore {
             } else {
                 String::new()
             },
+            passing: None,
             readings: self.readings.clone(),
             keepers: self.keepers.clone(),
             settle: None,
@@ -536,7 +541,26 @@ impl SessionCore {
     /// Like the next two, by the profile that has the records.
     pub fn set_reading(&mut self, profile: &str, vehicle_id: &str, reading: Value) {
         let key = vehicle_key(profile, vehicle_id);
+        self.settle_notice(Some(&key));
         self.readings.insert(key, reading);
+    }
+
+    /// A notice that goes away by itself once `car` is read again, or any car without one.
+    pub fn refresh_failed(&mut self, notice: String, car: Option<String>) {
+        self.notice = notice.clone();
+        self.passing = Some((notice, car));
+    }
+
+    /// NIO answered, about `car` if there is one. Notices about anything else than a failed refresh
+    /// stay, such as a phone number that belongs to another account.
+    pub fn settle_notice(&mut self, car: Option<&str>) {
+        let settled = self.passing.as_ref().is_some_and(|(notice, about)| {
+            *notice == self.notice && (about.is_none() || about.as_deref() == car)
+        });
+        if settled {
+            self.notice.clear();
+            self.passing = None;
+        }
     }
 
     pub fn forget_reading(&mut self, profile: &str, vehicle_id: &str) {

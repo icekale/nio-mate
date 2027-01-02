@@ -1,4 +1,5 @@
 use crate::errors::{classify_session_response, NioError, NioErrorKind};
+use crate::unreached::{reached, unreached};
 use crate::urls::{
     signed_firefly, signed_onvo_get, signed_vehicle_get, APP_VERSION, FIREFLY_USER_AGENT,
     ONVO_USER_AGENT,
@@ -49,9 +50,13 @@ pub struct ReqwestTransport {
 
 impl ReqwestTransport {
     pub fn new() -> Result<Self, String> {
+        Self::with_timeout(Duration::from_secs(20))
+    }
+
+    pub fn with_timeout(timeout: Duration) -> Result<Self, String> {
         let client = reqwest::Client::builder()
             .redirect(reqwest::redirect::Policy::none())
-            .timeout(Duration::from_secs(20))
+            .timeout(timeout)
             .build()
             .map_err(|e| e.to_string())?;
         Ok(Self { client })
@@ -62,23 +67,19 @@ impl Transport for ReqwestTransport {
     async fn send(&self, request: HttpRequest) -> Result<HttpResponse, String> {
         let method =
             reqwest::Method::from_bytes(request.method.as_bytes()).map_err(|e| e.to_string())?;
-        let mut builder = self.client.request(method, request.url);
+        let url = request.url;
+        let mut builder = self.client.request(method, url.clone());
         for (key, value) in &request.headers {
             builder = builder.header(key, value);
         }
         if let Some(body) = request.body {
             builder = builder.body(body);
         }
-        let response = builder
-            .send()
-            .await
-            .map_err(|e| e.without_url().to_string())?;
+        let response = builder.send().await.map_err(|e| unreached(&url, &e))?;
         let status = response.status().as_u16();
-        let body = response
-            .bytes()
-            .await
-            .map_err(|e| e.without_url().to_string())?
-            .to_vec();
+        let body = response.bytes().await.map_err(|e| unreached(&url, &e))?;
+        let body = body.to_vec();
+        reached(&url);
         Ok(HttpResponse { status, body })
     }
 }

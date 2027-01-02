@@ -532,14 +532,15 @@ async fn fetch_blackbox_at(
     let query = build_profile_query(&fields, &sealed, &token_id, &callback, app_name);
     let signature = murmur3_x64_128_hex(format!("?{query}").as_bytes());
     let url = format!("{profile_url}?{query}&h={signature}");
+    let url = url::Url::parse(&url).map_err(|err| err.to_string())?;
     let response = http
-        .get(url)
+        .get(url.clone())
         .header("Accept", "*/*")
         .header("Referer", format!("{origin}/"))
         .timeout(Duration::from_secs(8))
         .send()
         .await
-        .map_err(|err| format!("同盾 profile 请求失败: {}", err.without_url()))?;
+        .map_err(|err| nio_fetch::unreached(&url, &err))?;
     let status = response.status();
     if !status.is_success() {
         return Err(format!("同盾 profile HTTP {}", status.as_u16()));
@@ -547,7 +548,8 @@ async fn fetch_blackbox_at(
     let body = response
         .text()
         .await
-        .map_err(|err| format!("读取同盾 profile 响应失败: {err}"))?;
+        .map_err(|err| nio_fetch::unreached(&url, &err))?;
+    nio_fetch::reached(&url);
     let (token, xxid) = parse_profile_result(&body)?;
     if let Some(xxid) = xxid.as_deref() {
         save_xxid(data_dir, app_name, xxid);

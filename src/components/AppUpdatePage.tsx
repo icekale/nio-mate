@@ -75,7 +75,7 @@ export function AppUpdatePage() {
     {update && <section className="stat-chart app-version">
       <div role="status">
         <h2>{latest ? t`有新版本 v${latest.version}` : busy ? t`正在检查更新…` : update.checkedAt ? t`已是最新版本` : t`还没有检查过更新`}</h2>
-        <p className="stat-note">{say`当前版本 v${update.current}${latest?.publishedAt && t` · 新版本发布于 ${fmtTime(Date.parse(latest.publishedAt))}`}${update.checkedAt > 0 && t` · 上次检查 ${fmtTime(update.checkedAt)}`}`}</p>
+        <p className="stat-note">{say`当前版本 v${update.current}${latest?.publishedAt && t` · 新版本发布于 ${fmtTime(Date.parse(latest.publishedAt))}`}${update.checkedAt > 0 && t` · 上次查到 ${fmtTime(update.checkedAt)}`}`}</p>
       </div>
       <button type="button" className="btn" disabled={busy} onClick={() => void check()}>{busy ? t`检查中…` : t`检查更新`}</button>
     </section>}
