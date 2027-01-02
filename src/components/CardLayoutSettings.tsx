@@ -10,9 +10,9 @@ function CardSectionSettings({ section, title }: { section: CardSection; title: 
     <summary>{hidden ? t`${title}，隐藏了 ${hidden} 张` : t`${title}，${cards.length} 张都显示`}</summary>
     <div className="card-manager-head">
       <p className="muted api-hint">{t`勾选要显示的，拖拽调整顺序。看的时候也可以用卡片右上角的按钮隐藏。`}</p>
-      <button type="button" className="btn ghost btn-sm" onClick={() => resetCardLayout(section)}>{t`恢复默认`}</button>
+      <button type="button" className="btn ghost" onClick={() => resetCardLayout(section)}>{t`恢复默认`}</button>
     </div>
-    <SortableCards layout={layout} onLayout={setLayout} shown={layout.order} className="card-manager-list card-manager-list-cols2" placeClass="card-manager-row">
+    <SortableCards layout={layout} onLayout={setLayout} shown={layout.order} className="card-manager-list" placeClass="card-manager-row">
       {(id, handle) => {
         const card = cards.find(known => known.id === id)!;
         return <>

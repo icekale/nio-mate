@@ -60,7 +60,7 @@ function OrderTable({ summary: { orders, byType }, carOf }: { summary: ServiceSu
         {years.map(each => <option key={each} value={each}>{t`${each} 年`}</option>)}
       </select>}
     </div>
-    <div className="order-type-chips order-type-chips-in-card" role="group" aria-label={t`类型`}>
+    <div className="order-type-chips" role="group" aria-label={t`类型`}>
       {[{ type: "", label: t`全部` }, ...byType].map(({ type: id, label }) => <button key={id} type="button" aria-pressed={type === id}
         className={`order-type-chip ${type === id ? "order-type-chip-active" : ""}`} onClick={() => filter({ type: id })}>{label} {ofType(id).length}</button>)}
     </div>
@@ -117,7 +117,7 @@ function OrderCards({ summary }: { summary: ServiceSummary }) {
 export function SwapHistory({ data, cars }: { data: ChangeResponse; cars: OrderCar[] }) {
   const several = severalCars(cars), every = everyCar(), all = data.resultData.data;
   const summary = useMemo(() => analyzeServiceOrders(several && !every ? ordersOfCar(all, cars) : all), [all, cars, several, every]);
-  return <section className="swap-section swap-page"><div className="swap-section-body">
+  return <section className="swap-page"><div className="swap-section-body">
     <p className="muted swap-section-source">{whoseOrders(all, cars, summary.total)}</p>
     <OrderTable summary={summary} carOf={several && every ? order => orderCarName(order, cars) ?? "—" : undefined} />
     <OrderCards summary={summary} />

@@ -25,14 +25,14 @@ function Detail({ detail }: { detail: Block }) {
   const request = formatApiRequest(detail), raw = formatRawJson(extractRawResponse(detail)), paired = detail.pairedMessage as string | undefined;
   return <div className="runtime-log-detail-panel">
     {paired && <p className="runtime-log-detail-note muted">{t`关联记录：${paired}`}</p>}
-    {request && <details className="runtime-log-detail-request"><summary>{t`API 请求`}</summary><pre className="runtime-log-api-request">{request}</pre></details>}
-    <details className="runtime-log-detail-summary">
+    {request && <details><summary>{t`API 请求`}</summary><pre>{request}</pre></details>}
+    <details>
       <summary>{t`拉取详情`}</summary>
       <dl className="runtime-log-detail-dl">
         {formatLogDetailRows(detail).map(({ label, value }) => <div key={label} className="runtime-log-detail-row"><dt>{label}</dt><dd>{value}</dd></div>)}
       </dl>
     </details>
-    {raw ? <details className="runtime-log-detail-raw"><summary>{t`完整 API 响应`}</summary><pre>{raw}</pre></details>
+    {raw ? <details><summary>{t`完整 API 响应`}</summary><pre>{raw}</pre></details>
       : !!detail.rawDropped && <p className="runtime-log-detail-note muted">{t`完整的 API 响应只保留每种任务最近的 5 次。`}</p>}
   </div>;
 }
@@ -72,13 +72,13 @@ export function SyncRuntimeLogPanel() {
 
   return <div className="runtime-log-embedded"><div className="runtime-log-body">
     {!log && !failed && <p className="muted">{t`加载中…`}</p>}
-    {failed && <div className="alert alert-danger">{t`读不到运行日志，稍后会再试`}</div>}
+    {failed && <div className="alert">{t`读不到运行日志，稍后会再试`}</div>}
     {log && rows && <>
       <section><h3>{t`下次读取`}</h3><NextReads {...log} /></section>
       <section className="runtime-log-list-wrap">
         <h3>{say`最近记录${<span className="runtime-log-count muted">{t`${log.logCount ?? rows.length} / ${log.logLimit ?? 500} 条`}</span>}`}</h3>
         <p className="runtime-log-hint muted">{t`点击记录展开详情`}</p>
-        <div className="runtime-log-list-scroll runtime-log-list-scroll-embedded">
+        <div className="runtime-log-list-scroll">
           {rows.length ? <ul className="runtime-log-list">{rows.map(({ entry, detail }) => <Entry key={entry.id} entry={entry} detail={detail}
             open={opened === entry.id} onToggle={() => setOpened(opened === entry.id ? "" : entry.id)} />)}</ul> : <p className="muted">{t`暂无日志，等待首次定时拉取…`}</p>}
         </div>

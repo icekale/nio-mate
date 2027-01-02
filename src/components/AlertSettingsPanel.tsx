@@ -87,7 +87,7 @@ function PushForm({ saved, onSaved, tell }: { saved: Push; onSaved: (push: Push)
     </div>
     {tried && <div className="report-tried" role="status">
       {tried.sent.length > 0 && <p className="save-hint">{t`已发送到 ${tried.sent.join(t`、`)}`}</p>}
-      {tried.failed.map(({ name, error }) => <p key={name} className="alert alert-danger">{t`没有发到 ${name}：${error}`}</p>)}
+      {tried.failed.map(({ name, error }) => <p key={name} className="alert">{t`没有发到 ${name}：${error}`}</p>)}
       <pre>{tried.report.title}{"\n"}{tried.report.body}</pre>
     </div>}
   </form>;

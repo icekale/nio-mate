@@ -51,7 +51,7 @@ export function QuickAuthPanel({ onDone }: { onDone?: () => void | Promise<void>
   };
 
   const slot = slots.find(({ id }) => id === picked) ?? slotToFix(slots), why = slotProblem(slot);
-  return <section className="quick-auth-panel">
+  return <section>
     <h3>{t`手动导入`}</h3>
     <div className="setting-row">
       <span>{t`从 HAR 文件导入`}<small>{t`可以补上家充记录和行程接口地址`}{fileName && ` · ${fileName}`}</small></span>
@@ -85,7 +85,7 @@ export function QuickAuthPanel({ onDone }: { onDone?: () => void | Promise<void>
       </form>
     </details>
     <input ref={chooser} type="file" accept=".har,application/json" hidden onChange={event => void readFile(event.currentTarget)} />
-    {problem && <div className="alert alert-danger" role="alert">{problem}</div>}
+    {problem && <div className="alert" role="alert">{problem}</div>}
     {done.length > 0 && <ul className="quick-auth-result" role="status">{done.map(line => <li key={line}>{line}</li>)}</ul>}
   </section>;
 }
