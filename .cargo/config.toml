@@ -1,0 +1,3 @@
+# Full text search and maps of areas, which no table here uses. libsqlite3-sys turns them on.
+[env]
+LIBSQLITE3_FLAGS = "-USQLITE_ENABLE_FTS3 -USQLITE_ENABLE_FTS3_PARENTHESIS -USQLITE_ENABLE_FTS5 -USQLITE_ENABLE_RTREE"
