@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import test from "node:test";
-import { findOrders, orderAmount, orderYears, shortStationName, type ServiceOrder } from "./change";
+import { findOrders, orderAmount, orderDetailLines, orderYears, shortStationName, type ServiceOrder } from "./change";
 import { batteryStays, costOf, earlierBatteries, gapText, longTrips, perkReview, swapBill, swapBills, swapCosts, usualGap, type Swap } from "./swap-archive";
 
 const HOUR = 3600_000;
@@ -39,6 +39,12 @@ test("服务订单按年份和写的字找，几个词都要对得上", () => {
   assert.deepEqual(found(0, " 东湖  换电 "), ["SO3"]);
   assert.deepEqual(found(2025, "so1"), ["SO1"]);
   assert.deepEqual(found(2026, "城北"), []);
+});
+
+test("服务订单的详情不写蔚来完成后也不更新的「正在匹配专员接单」", () => {
+  const extendInfo = { welcome_message: "请耐心等待，正在匹配专员接单", dealer_info: { dealer_name: "示例服务中心", dealer_address: "示例路 1 号" } };
+  const lines = orderDetailLines({ orderNo: "1", orderType: "nsom_so_maintenance", orderStatusName: "服务已完成", createTime: 1, extendInfo } as unknown as ServiceOrder);
+  assert.deepEqual(lines.map(line => line.value), ["1", "示例服务中心 示例路 1 号"]);
 });
 
 test("站名去掉前后的“蔚来换电站”", () => {

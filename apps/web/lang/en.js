@@ -2706,7 +2706,6 @@ window.nioWords = {
   "电池规格": "Battery",
   "服务中心": "Service centre",
   "完成时间": "Completed",
-  "提示": "Hint",
   "无法读取车辆 ({0})": "Couldn't read the cars ({0})",
   "宝马 X7 xDrive40i": "BMW X7 xDrive40i",
   "宝马 X5 xDrive40i": "BMW X5 xDrive40i",

@@ -340,6 +340,7 @@ The development server forwards `/api` and `/data` to `http://localhost:17861`. 
 - **One line per swap in the swap archive**: how long the new battery was in use, how far it went, its kWh per 100 km and roughly how many kWh it holds are now written below the swap, instead of in a separate list of batteries. "Free swaps" comes before "What swaps saved you", and the card for long trips is hidden when there are none.
 - **The swap archive and the charging map link to each other**: open a swap station you have used on one page and go to the same station on the other. If it isn't on the map, the page says so. On phones the list of the charging map scrolls with the page, and a station tapped on the map moves to the top.
 - **"Battery & range" starts with the results**: how far a full battery takes you, how many kWh it holds and how much is lost per day while parked. Temperature and season share one chart you can switch. For cars that swap, it says whether the current battery holds more or less than earlier ones. The standard range chart is left out when the kWh of a full battery are known. The average price per kWh and the number of fast and slow charges are no longer listed on this page.
+- **Service orders no longer say that a specialist is being found**: the details of a workshop visit, a car wash at home and similar orders had a "Hint" line with this message, even after the service was finished or cancelled. NIO does not update it as the service goes on, so the line is gone. The "Status" column shows the progress.
 
 ### v2.19.0
 

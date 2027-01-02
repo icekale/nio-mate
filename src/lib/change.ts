@@ -208,9 +208,7 @@ export function orderDetailLines(order: ServiceOrder): { label: string; value: s
     if (finish?.finish_time) {
       lines.push({ label: t`完成时间`, value: fmtSwapDate(finish.finish_time * 1000) });
     }
-    if (typeof ext.welcome_message === "string") {
-      lines.push({ label: t`提示`, value: ext.welcome_message });
-    }
+    // welcome_message 不显示：服务完成或取消后，蔚来写的仍是「正在匹配专员接单」
   }
 
   return lines;
