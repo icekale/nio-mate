@@ -16,18 +16,31 @@ const doorKeys = [['door_ajar_front_left_status', t`左前门`], ['door_ajar_fro
 const windowKeys = [['win_front_left_posn', t`左前窗`], ['win_front_right_posn', t`右前窗`],
   ['win_rear_left_posn', t`左后窗`], ['win_rear_right_posn', t`右后窗`], ['sun_roof_posn', t`天窗`]];
 
+/** 车窗和天窗开了多少（0–100）；没有上报，或更大的值（车不知道）时为 null */
+export function windowOpen(block, key) {
+  const value = read(block, key);
+  return value === null || value > 100 ? null : value;
+}
+
 /** 没关好的门窗；这辆车没有上报时为 null */
 export function openings(data) {
-  const status = statusOf(data);
-  const among = (block, keys, open) => {
-    const known = keys.filter(([key]) => typeof block?.[key] === 'number');
-    return known.length ? known.filter(([key]) => open(block[key])).map(([, label]) => label) : null;
+  const { door_status: doors, window_status: windows } = statusOf(data);
+  const among = (keys, value, open) => {
+    const known = keys.filter(([key]) => value(key) !== null);
+    return known.length ? known.filter(([key]) => open(value(key))).map(([, label]) => label) : null;
   };
   return {
-    doors: among(status.door_status, doorKeys, value => value !== 1),
-    // 开度是 0–100，更大的值表示没有读到
-    windows: among(status.window_status, windowKeys, value => value > 0 && value <= 100),
+    doors: among(doorKeys, key => read(doors, key), value => value !== 1),
+    windows: among(windowKeys, key => windowOpen(windows, key), value => value > 0),
   };
+}
+
+/** 报了的那几项里，有没有漏掉的门窗。天窗不算：有的车没有能开的天窗 */
+function missing(data) {
+  const { door_status: doors, window_status: windows } = statusOf(data);
+  const part = values => values.includes(null) && values.some(value => value !== null);
+  return part(doorKeys.map(([key]) => read(doors, key)))
+    || part(windowKeys.filter(([key]) => key !== 'sun_roof_posn').map(([key]) => windowOpen(windows, key)));
 }
 
 /** 车机上正在显示的报警，用蔚来的文字；没有读到时为 null */
@@ -91,6 +104,7 @@ function openingFact(data, parked) {
   const open = [...doors ?? [], ...windows ?? []];
   if (open.length) return { label: t`门窗`, value: names(open) + (parked ? t`没关` : t`开着‖门`), warn: parked };
   if (!doors && !windows) return { label: t`门窗`, value: DASH };
+  if (missing(data)) return { label: t`门窗`, value: t`已上报的都关着` };
   return { label: t`门窗`, value: doors && windows ? t`全部关闭` : doors ? t`车门都关着` : t`车窗都关着` };
 }
 
