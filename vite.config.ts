@@ -1,16 +1,6 @@
 import { defineConfig } from "vite";
 import react from "@vitejs/plugin-react";
 
-/** desktop 内置静态服务不送 CORS 头，去掉 crossorigin 避免模块脚本加载失败 */
-function stripCrossOrigin() {
-  return {
-    name: "strip-crossorigin",
-    transformIndexHtml(html: string) {
-      return html.replace(/ crossorigin/g, "");
-    },
-  };
-}
-
 // 开发时把接口转发给本机运行的 nio-mated（见 README「本地前端开发」）
 const backend = process.env.NIO_DEV_BACKEND ?? "http://localhost:17861";
 const proxy = {
@@ -21,7 +11,11 @@ const proxy = {
 };
 
 export default defineConfig({
-  plugins: [react(), stripCrossOrigin()],
+  plugins: [react(), {
+    // Mac 应用的页面由本机服务提供，没有 CORS 头，带着 crossorigin 的脚本会加载不了
+    name: "same-origin-assets",
+    transformIndexHtml: page => page.replaceAll(" crossorigin", ""),
+  }],
   build: {
     modulePreload: false,
     assetsInlineLimit: 1024,

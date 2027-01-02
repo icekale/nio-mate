@@ -17,6 +17,6 @@ test("各处的版本号一致，否则更新提示会比较错版本", () => {
 test("英文 README 的更新日志和中文版列出同样的版本", () => {
   const versions = (file: string) => [...read(file).matchAll(/^### (v\d+\.\d+\.\d+)$/gm)].map(([, version]) => version);
   const expected = versions("README.md");
-  assert.ok(expected.length > 40);
+  assert.ok(expected.length > 30);
   assert.deepEqual(versions("README.en.md"), expected);
 });

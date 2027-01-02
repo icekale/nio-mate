@@ -309,18 +309,20 @@ The development server forwards `/api` and `/data` to `http://localhost:17861`. 
 
 ### Project structure
 
-```
-├── src-tauri/          # Tauri desktop shell (menu bar, tray, sign-in, mystery box fingerprint)
-├── src/                # React front end
-│   ├── components/     # Dashboard, settings, drag-and-drop grid
-│   ├── hooks/          # Card layout
-│   └── lib/            # RVS normalization, check-in, storage, configuration
-├── crates/             # Rust service: sign-in sessions, reading and scheduling, database, API
-├── apps/               # Docker web interface, image and Compose configuration
-├── scripts/            # Desktop packaging, contract tests
-├── deploy/             # Unraid deployment example, .env template
-└── release/            # Build output (not committed to Git)
-```
+| Folder | What is in it |
+|---|---|
+| `crates/` | The background service `nio-mated` and its libraries: sign-in, reading from NIO, records, database and API |
+| `src/` | The pages written in React. `components/` has the pages and cards, `lib/` the calculations and the reading and writing of data |
+| `apps/web/` | The web version: sign-in, home page, trip log, charging and swaps, and the English and Chinese texts |
+| `apps/session/` | The Docker image and the Compose configuration |
+| `apps/android/`, `apps/mac-widget/` | The Android app and the macOS system widgets |
+| `src-tauri/` | The shell of the Mac app: windows, menu bar and sign-in |
+| `site/` | The project homepage [niomate.net](https://niomate.net/en/) |
+| `deploy/` | Unraid instructions, the edge function of the homepage and a template of the configuration file |
+| `scripts/` | Packaging scripts and front-end tests |
+| `docs/` | Configuration reference, contracts and design decisions |
+
+Packaged files go to `release/` and are not committed to Git.
 
 ## Acknowledgements
 
@@ -827,111 +829,7 @@ The first version with installation packages: a DMG for the Mac and `ghcr.io/ice
 - On first start you can go directly to the account settings. Local earlier data is left out of the build.
 
 
-### v1.10.0
-
-- **Adjusted interface**: added a third main interface that follows the light or dark appearance of the system and brings together key information, status by category and the sync entry
-- **Local car photos**: you can choose pictures from your computer for five angles. Photos are only stored in the local data folder and never enter the installer or the repository
-- **Drag to change the angle**: car photos can be changed by dragging left or right and with the arrow keys, and missing angles are skipped automatically
-- **Reliability**: uploading a picture that is too large returns a clear error, and the cutout cache is limited to five items and cleans up failed ones automatically
-- **README**: reorganized the download links, introduction and overview of functions
-
-### v1.9.9
-
-- **Car drawing**: placed in the centre with the front facing left, and the home charger moved to the right. Tooltips near the right edge open to the left and are no longer cut off
-
-### v1.9.8
-
-- **Car drawing**: the cabin tooltip moved to the top left inside the drawing and no longer covers the cards below
-
-### v1.9.7
-
-- **Interface**: you can switch between the old and the new interface in the data sync page. The new one follows the light or dark appearance of the system and has a car drawing at the top
-
-### v1.9.6
-
-- **Update token**: select the API that has expired, with the full address at the top and the bearer token below
-
-### v1.9.5
-
-- **Daily distance**: the title and total show one decimal and no longer a long row of decimals
-
-### v1.9.4
-
-- **Home charger chart**: the title is now duration / sessions / energy, and the total is kept
-- **View by month**: click the month button to show a whole month, and use the left and right arrows to move between months with charging records
-
-### v1.9.2
-
-- **Home charger statistics**: a fourth chart in the trends, with the same date range and zoom as battery level and distance, showing the energy charged per day
-- **Home charger card**: shows the status of the charger, schedule and last charge. The site certificate can be opened to view its JSON
-- **Update token**: after pasting a bearer token or HAR, the vehicle status and swap orders are refreshed. The monthly home charger statistics in the HAR are written to `power.json`
-- **Swap orders**: use the service order API by default and read up to the last page. The default interval is 1 day, with 12 hours and 6 hours as options
-
-### v1.7.0
-
-- **Error categories**: when reading the vehicle or swaps, an expired sign is distinguished from an invalid token, and the settings page and status badge give specific advice on how to fix it
-- **Corrected coordinates**: GCJ-02 → WGS-84, so that routes on the map and place name lookups use the right coordinates
-- **Capture check**: when a vehicle URL is saved, the completeness of `field=` is checked, with a warning if key fields are missing
-- **Order ledger**: swap orders are stored in a ledger by `orderNo`. Earlier ones are filled in page by page with 50 per page, and after that the latest 10 are read and upserted
-
-### v1.6.0
-
-- **Reading intervals**: follow the data sync configuration exactly. While driving, the driving interval applies at any time of day, otherwise the day or night interval. Changes apply right away
-- **Reliability**: a global lock for vehicle reads prevents concurrent writes to history, a guard prevents concurrent refreshes, history.json is validated, and a warning at the top marks fallback data
-- **API status**: configuration detection matches the fetch scripts (widget / legacy URL / check-in token), and the check-in has its own sync time
-- **Daily path**: switches to today automatically after midnight, with fixes for path simplification and marker keys
-- **Other**: fixed a race in card layout hydration, avoided duplicate API reads at startup, and removed duplicate check-ins in `refresh("all")`
-
-### v1.5.1
-
-- **Data sync**: the titles of the vehicle, swap and check-in APIs show a ✓ / ✕ status (based on the latest reading)
-- **Daily driving path**: fixed the base map not loading inside a collapsed panel, and added direction arrows and start → destination labels
-
-### v1.5.0
-
-- **Daily driving path fixed**: uses the real samples in `history.json` throughout, filters out invalid GPS positions, and aligns position timestamps with the marker of the current position
-- Removed simulated earlier data. The page says "No data" when `history.json` on the server is empty
-- The interval at which the front end reads the JSON adapts to the driving, day and night schedule. The timer only reads local JSON and no longer triggers the API as well
-- The API is not read again within 5 minutes of returning to the window, and reverse geocoding results are cached
-- Trend charts are downsampled (at most 180 points per chart), and card components are optimized with memo
-- JSON is written atomically, and the Vite and NAS nginx proxies for `/api/fetch-log` and `/api/card-layout` were added
-- Development: `npm run typecheck`. DevTools only open automatically with `NIO_DEVTOOLS=1`
-
-### v1.4.0
-
-- **Trends**: three charts for battery level (last 1 / 3 days), **daily distance** (last 7 / 15 days) and odometer (last 7 / 15 days)
-- The daily distance sums up the increase of the odometer by calendar day, and a line shows the distance driven each day
-- Charts support start and end dates, zooming and panning, and the Y axis of the battery level has fixed 10% steps
-- Fixed the display of the charging power (the API uses W, and the interface converts it to kW)
-- The limit for stored history records was raised to 2000
-
-### v1.3.0
-
-- **Log**: Data sync → Log shows the vehicle, swap and check-in readings
-- Shows the **API request** (full URL / body), **reading details** and the **full API response** (collapsible)
-- On failure, the reason and advice on how to fix it are shown. Swap order summaries use the correct fields (station, status name)
-- The log is stored in `fetch-log.json` with at most 500 entries, and the list scrolls on its own inside the pop-up
-- Background scrolling is locked while the log is open, so that the dashboard doesn't move along
-
-### v1.2.0
-
-- Trends: battery level, range and odometer can be switched between the last **1 / 3 / 5 / 7 days**, with statistics for the period
-- Check-in: if still not checked in after 9 am, it is **retried every 5 minutes**. Refreshing the vehicle also updates the check-in status
-- Vehicle data: `vehicle.json` is no longer overwritten when the API fails. The front end checks `data.status`, so that the dashboard no longer goes blank
-- Fixed a false CLI warning about `import.meta` after Electron packaging (`cli-main.ts`)
-
-### v1.1.0
-
-- 26 vehicle status cards that can be dragged, hidden and viewed as RVS JSON
-- Service order cards and a collapsible order table
-- Check-in API: read daily at 9:00, and on the first start after 9 am if missed
-- Three-column layout for card management, menu bar settings and API configuration, collapsed by default
-- RVS responses are normalized automatically and work with the field layout of the new API
-- Removed the unused `VehicleMap` and `AlertPanel` components
-
-### v1.0.0
-
-- First version: menu bar, vehicle dashboard, swap orders, Electron packaging
+v1.10.0 and earlier are versions of NIO-Dash. For their changes, see the [original project](https://github.com/real3841/NIO-Dash/tree/566879f00479e66b691c6c6d5c74e066f1956651).
 
 </details>
 

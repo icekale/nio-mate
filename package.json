@@ -3,7 +3,7 @@
   "private": true,
   "version": "2.19.0",
   "description": "NIO Mate",
-  "author": "NIO Dashboard",
+  "author": "NIO Mate contributors",
   "type": "module",
   "scripts": {
     "dev": "vite",
