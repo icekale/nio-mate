@@ -1860,6 +1860,7 @@ fn the_card_of_the_day_is_fetched_once_after_the_check_in() {
             entries.filter(|e| e["message"] == text).count()
         };
         assert_eq!(told("日签卡已领取 · 昨天的卡、今天的卡"), 1);
+        assert_eq!(told("已告诉蔚来今天的日签卡看过了"), 1);
 
         // The rest of the day is quiet, also when the check-in is asked for by hand.
         assert!(!due(day_start + 24 * hour - 1));
@@ -1914,6 +1915,71 @@ fn a_card_that_cannot_be_fetched_is_not_asked_for_all_day() {
             &job.env
         ));
         assert!(!job.data_dir.join("fetch-log.json").exists());
+    });
+}
+
+/// NIO hands the card out by itself, so usually only its pop-up is left. How that went is told.
+#[test]
+fn a_card_that_arrived_by_itself_is_marked_as_seen() {
+    let rt = tokio::runtime::Runtime::new().unwrap();
+    let _guard = rt.block_on(test_lock().lock());
+    rt.block_on(async {
+        let hour = 3600 * 1000;
+        let (day_start, _) =
+            nio_core::day_bounds_from_key("2026-06-02", nio_core::SHANGHAI_OFFSET_MS).unwrap();
+        let at_10 = day_start + 10 * hour;
+        let refused = || http_body(200, json!({"result_code": "server_error"}).to_string());
+        let cases = [
+            (
+                "marked",
+                true,
+                card_data(Value::Null),
+                "success",
+                "已告诉蔚来今天的日签卡看过了",
+            ),
+            (
+                "not-marked",
+                true,
+                refused(),
+                "error",
+                "没能告诉蔚来今天的日签卡看过了，APP 里可能还会弹出：日签卡接口失败: server_error",
+            ),
+            (
+                "seen",
+                false,
+                refused(),
+                "success",
+                "今天的日签卡已送达，不用再收下",
+            ),
+        ];
+        for (tag, popup, answer, level, message) in cases {
+            let mut job = radio_job(&temp_root(&format!("sign-card-{tag}")), at_10);
+            job.env.insert("NIO_CHECKIN_AUTO".into(), "1".into());
+            let payload = json!({"checked_in": true, "continuous_days": 1});
+            let (dir, db, day) = (&job.account_dir, &job.db_dir, "2026-06-02");
+            persist_checkin_from_payload(dir, db, None, &payload, "checkin_api", day, at_10);
+            let card = json!({"date_str": day, "display_status": "signed_with_card"});
+            let page = MockTransport::new(vec![
+                card_data(json!({"common": {"moc_id": "77"}})),
+                card_data(json!({"calender": [card], "today_card_popup": popup})),
+                answer,
+            ]);
+            run_card_step_with(&page, &job, at_10).await;
+            // Asked for once at most, and only while the app still has the card to show.
+            let sent = page.requests.lock().unwrap().len();
+            assert_eq!(sent, if popup { 3 } else { 2 }, "{tag}");
+            let log = read_json(&job.data_dir.join("fetch-log.json"));
+            let entries = log.as_array().unwrap();
+            assert_eq!(entries.len(), 1, "{tag}");
+            assert_eq!(entries[0]["level"], level, "{tag}");
+            assert_eq!(entries[0]["message"], message, "{tag}");
+            // The card is in the collection in any case: nothing to try again today.
+            let end = day_start + 24 * hour - 1;
+            assert!(
+                !should_run_checkin_now(&job.account_dir, end, &job.env),
+                "{tag}"
+            );
+        }
     });
 }
 

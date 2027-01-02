@@ -1,5 +1,6 @@
-//! The card of the day (日签卡) that NIO's app hands out for a check-in. The app asks for it when its
-//! benefits page is opened, so a check-in made here leaves the card waiting until then.
+//! The card of the day (日签卡). NIO hands it out by itself after a check-in. What is done here is
+//! what its app does on opening the benefits page: fetch a card that did not arrive, and mark
+//! today's as seen, as the app shows it until then.
 
 use crate::checkin::{load_checkin_fetch_config, send_checkin_request, CheckinError, CheckinJob};
 use nio_fetch::Transport;
@@ -11,12 +12,23 @@ const PAGE_CONFIG: &str =
 /// The activity as of 2026-12-31, for when the page's own settings cannot be read.
 const ACTIVITY: &str = "2120113138001854466";
 
+/// Whether the app still has today's card to show.
+#[derive(Debug, Clone, PartialEq)]
+pub enum Popup {
+    /// It was shown before.
+    Seen,
+    Marked,
+    NotMarked(String),
+}
+
 #[derive(Debug, Clone, Default, PartialEq)]
 pub struct SignCards {
     /// The names of the cards that were fetched now.
     pub claimed: Vec<String>,
     /// Nothing is left to fetch for today: the card is in the collection, or there is none.
     pub today: bool,
+    /// `None` without a card for today.
+    pub popup: Option<Popup>,
     pub errors: Vec<String>,
 }
 
@@ -113,10 +125,15 @@ pub async fn claim_sign_cards_with<T: Transport>(
         }
         if held && day == today {
             cards.today = true;
+            cards.popup = Some(Popup::Seen);
             if unseen {
-                // Only keeps the app from showing the card once more, so a failure does not matter.
+                // The card is there either way, so a failure is told but not tried again.
                 let path = "/n/a/gameplay/v1/moc/checkin_activity/card/ack";
-                let _ = request(transport, job, path, Some(json!({ "date_str": day }))).await;
+                let body = Some(json!({ "date_str": day }));
+                cards.popup = Some(match request(transport, job, path, body).await {
+                    Ok(_) => Popup::Marked,
+                    Err(err) => Popup::NotMarked(err.message),
+                });
             }
         }
     }
