@@ -4,12 +4,13 @@ import { useCallback, useEffect, useState, type FormEvent } from "react";
 import { ask } from "../lib/ask";
 import {
   backUpNow, draftOf, listBackups, loadAutoBackup, PLACES, restoreFrom, savePlace, setBackupPassword, targetState, turnOff,
-  type AutoBackup, type BackupFile, type PlaceDraft, type PlaceKind,
+  type AutoBackup, type BackupFile, type BackupTarget, type PlaceDraft, type PlaceKind,
 } from "../lib/auto-backup";
 import { formatFileSize } from "../lib/storage-files";
 import { fmtTime } from "../lib/vehicle";
 
-const KINDS: PlaceKind[] = ["folder", "webdav"];
+const KINDS: PlaceKind[] = ["folder", "webdav", "s3"];
+const kindsOf = (state: AutoBackup) => KINDS.filter(kind => state[kind]);
 const messageOf = (err: unknown) => err instanceof Error ? err.message : t`操作失败，请重试`;
 
 /** 备份或恢复进行时每秒看一次；恢复时服务会重启，中间连不上是正常的 */
@@ -31,13 +32,19 @@ function useAutoBackup() {
 function PlaceFields({ place, app, saved, disabled, onChange }: {
   place: PlaceDraft; app: AutoBackup["app"]; saved: boolean; disabled: boolean; onChange: (place: PlaceDraft) => void;
 }) {
-  const input = (key: "path" | "url" | "user" | "password", placeholder = "") =>
+  const input = (key: "path" | "url" | "region" | "user" | "password", placeholder = "") =>
     <input type={key === "password" ? "password" : "text"} value={place[key]} disabled={disabled} placeholder={placeholder}
       autoComplete={key === "password" ? "new-password" : "off"} autoCapitalize="none" spellCheck={false}
       onChange={event => onChange({ ...place, [key]: event.target.value })} />;
   if (place.kind === "folder") return <div className="env-form-grid">
     <label className="env-field-span2">{say`目录${<span className="env-field-hint">{app === "mac" ? t`移动硬盘或已连接的 NAS 目录，如 /Volumes/备份盘/nio-mate。不要和数据放在同一块硬盘上。`
         : t`容器里的目录，如 /backup。要先把 NAS 上另一块硬盘的目录挂载进容器，做法见配置说明的“自动备份”。`}</span>}${input("path", app === "mac" ? t`/Volumes/备份盘/nio-mate` : "/backup")}`}</label>
+  </div>;
+  if (place.kind === "s3") return <div className="env-form-grid">
+    <label className="env-field-span2">{say`存储桶地址${<span className="env-field-hint">{t`阿里云 OSS、腾讯云 COS、Cloudflare R2、MinIO 等。要带桶名：阿里云、腾讯云写在域名里，R2、MinIO 写在最后，如 http://192.168.1.2:9000/桶名。桶要先建好，并设为私有。`}</span>}${input("url", t`https://桶名.oss-cn-hangzhou.aliyuncs.com`)}`}</label>
+    <label>{say`AccessKey ID${input("user")}`}</label>
+    <label>{say`AccessKey Secret${input("password", saved ? t`已保存，不改就留空` : "")}`}</label>
+    <label>{say`区域${input("region", t`一般留空，提示不对时再填`)}`}</label>
   </div>;
   return <div className="env-form-grid">
     <label className="env-field-span2">{say`地址${<span className="env-field-hint">{t`带上文件夹，没有会自动新建。坚果云填 https://dav.jianguoyun.com/dav/nio-mate`}</span>}${input("url", "https://dav.jianguoyun.com/dav/nio-mate")}`}</label>
@@ -46,8 +53,7 @@ function PlaceFields({ place, app, saved, disabled, onChange }: {
   </div>;
 }
 
-function PlaceForm({ kind, state, onState }: { kind: PlaceKind; state: AutoBackup; onState: (state: AutoBackup) => void }) {
-  const saved = state[kind];
+function PlaceForm({ kind, saved, state, onState }: { kind: PlaceKind; saved: BackupTarget; state: AutoBackup; onState: (state: AutoBackup) => void }) {
   const [draft, setDraft] = useState(() => draftOf(kind, saved));
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState("");
@@ -61,7 +67,7 @@ function PlaceForm({ kind, state, onState }: { kind: PlaceKind; state: AutoBacku
   };
   const shown = targetState(saved, state.running);
   return <form className="api-form auto-backup-place" onSubmit={event => { event.preventDefault(); void run(() => savePlace(draft)); }}>
-    <h4>{kind === "webdav" ? t`备份到 WebDAV` : t`备份到目录`}</h4>
+    <h4>{kind === "folder" ? t`备份到目录` : kind === "s3" ? t`备份到 S3 对象存储` : t`备份到 WebDAV`}</h4>
     <p className={shown.bad ? "problem" : "muted api-hint"} role="status">{shown.text}</p>
     <PlaceFields place={draft} app={state.app} saved={Boolean(saved.url)} disabled={busy} onChange={setDraft} />
     {error && <p className="problem" role="alert">{error}</p>}
@@ -107,7 +113,7 @@ function PasswordForm({ state, onState }: { state: AutoBackup; onState: (state: 
 
 function Restore({ state, onState }: { state: AutoBackup; onState: (state: AutoBackup) => void }) {
   const [place, setPlace] = useState(() => {
-    const kind = state.webdav.url || !state.folder.path ? "webdav" : "folder";
+    const kind = (["webdav", "s3", "folder"] as const).find(kind => state[kind]?.url || state[kind]?.path) ?? "webdav";
     return draftOf(kind, state[kind]);
   });
   const [files, setFiles] = useState<BackupFile[] | null>(null);
@@ -143,10 +149,10 @@ function Restore({ state, onState }: { state: AutoBackup; onState: (state: AutoB
   const locked = busy || !!state.running;
   return <form className="api-form" onSubmit={event => { event.preventDefault(); void (files?.length ? restore() : look()); }}>
     <div className="look-options" role="radiogroup" aria-label={t`备份在哪里`}>
-      {KINDS.map(kind => <button key={kind} type="button" role="radio" aria-checked={place.kind === kind} disabled={locked}
+      {kindsOf(state).map(kind => <button key={kind} type="button" role="radio" aria-checked={place.kind === kind} disabled={locked}
         className={`look-option${place.kind === kind ? " active" : ""}`} onClick={() => change(draftOf(kind, state[kind]))}>{PLACES[kind]}</button>)}
     </div>
-    <PlaceFields place={place} app={state.app} saved={Boolean(state[place.kind].url)} disabled={locked} onChange={change} />
+    <PlaceFields place={place} app={state.app} saved={Boolean(state[place.kind]?.url)} disabled={locked} onChange={change} />
     {files?.length === 0 && <p className="muted api-hint" role="status">{t`这里没有备份。`}</p>}
     {!!files?.length && <div className="env-form-grid">
       <label>{say`选择备份${<select value={chosen} disabled={locked} onChange={event => setChosen(event.target.value)}>
@@ -165,7 +171,7 @@ function Restore({ state, onState }: { state: AutoBackup; onState: (state: AutoB
 export function AutoBackupPanel() {
   const { state, setState, error } = useAutoBackup();
   const [failed, setFailed] = useState("");
-  const on = !!state && KINDS.some(kind => state[kind].on);
+  const on = !!state && KINDS.some(kind => state[kind]?.on);
   return <section className="auto-backup">
     <div className="settings-head"><h3>{t`自动备份`}</h3>
       {on && <button type="button" className="btn" disabled={!!state.running} onClick={() => {
@@ -175,10 +181,10 @@ export function AutoBackupPanel() {
     {(error || failed) && <p className="problem" role="alert">{error || failed}</p>}
     {!state && !error && <p className="muted">{t`加载中…`}</p>}
     {state && <>
-      <p className="muted api-hint">{t`每天凌晨 4 点备份一次，关机错过的开机后补上。包含所有账号、车辆、记录和设置，每个位置保留最近 ${state.keep} 份。两个位置可以都开。`}</p>
+      <p className="muted api-hint">{t`每天凌晨 4 点备份一次，关机错过的开机后补上。包含所有账号、车辆、记录和设置，每个位置保留最近 ${state.keep} 份。几个位置可以同时开。`}</p>
       {state.restored && <p className="muted api-hint">{t`这里的数据恢复自 ${fmtTime(state.restored.from)} 的备份。`}</p>}
       <PasswordForm state={state} onState={setState} />
-      {state.hasPassword && KINDS.map(kind => <PlaceForm key={kind} kind={kind} state={state} onState={setState} />)}
+      {state.hasPassword && kindsOf(state).map(kind => <PlaceForm key={kind} kind={kind} saved={state[kind]!} state={state} onState={setState} />)}
       <details className="auto-backup-restore"><summary>{t`从备份恢复`}</summary><Restore state={state} onState={setState} /></details>
     </>}
   </section>;
