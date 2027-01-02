@@ -185,14 +185,18 @@ export function usualGap(swaps: Swap[]): number | null {
 /** 只有服务区和停车区里的站算高速站，高速出口外面的不算 */
 const onHighway = (station: string) => /服务区|停车区/.test(station);
 
+/** 异地加电的次数，充电也会用掉；其他的是在哪里都能用的免费换电 */
+export const isAway = (perk: PerkUse) => perk.name.includes("异地") || !perk.name.includes("换电");
+
 /** 这一期里：免费的省了多少，电还多就用掉的是哪几次，在市区站花了多少 */
 export function perkReview(swaps: Swap[], perk: PerkUse) {
   const inside = swaps.filter(({ startAt }) => {
     const day = shanghaiToday(startAt);
     return (!perk.first || day >= perk.first) && (!perk.last || day <= perk.last);
   });
-  // 有次数的权益只看用掉次数的，别的权益另有名字
-  const free = inside.filter(swap => swap.saved != null && swap.benefit !== false && (perk.count === null || !swap.coveredBy));
+  // 有次数的只看用掉次数的。异地加电在订单里没有名字，免费换电写着“免费换电权益”
+  const own = ({ coveredBy }: Swap) => perk.count === null || (isAway(perk) ? !coveredBy || coveredBy.includes("异地") : !!coveredBy?.includes("免费换电"));
+  const free = inside.filter(swap => swap.saved != null && swap.benefit !== false && own(swap));
   const city = perk.highwayOnly ? inside.filter(swap => !!swap.cost && swap.station !== null && !onHighway(swap.station)) : [];
   return {
     free: free.length,

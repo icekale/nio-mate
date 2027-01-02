@@ -96,4 +96,6 @@ test("免费次数：只算这一期的，标出电还多就用掉的和在市�
   // 优惠券和加电补贴不算权益，别的权益不占这里的次数
   const others = [{ coveredBy: "加电补贴", benefit: false }, { coveredBy: "免费换电权益", benefit: true }].map(more => ({ ...swaps[1], ...more }));
   assert.deepEqual([perkReview([...swaps, ...others], perk).saved, perkReview(others, { ...perk, count: null }).saved], [150, 40]);
+  // 每月几次的免费换电在订单里写着名字，异地加电不占它的次数
+  assert.equal(perkReview([...swaps, ...others], { ...perk, name: "免费换电", count: 6, highwayOnly: false }).saved, 40);
 });

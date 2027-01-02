@@ -306,17 +306,25 @@ src/lib/nio-api-errors.ts 的错误类与映射：
 
 ### 3.7.6.2 免费换电次数（crates/nio-mated/src/free_swaps.rs）
 
-- 地址取自 APP 的「服务和权益」页，没有公开文档：POST `https://gateway-front-external.nio.com/moat/1100367/api/v1/otd/car/consumer/order/service/v3/init`，和服务订单（3.3）是同一个服务，只读。表单只有 `bizData`，内容为 `{"vehicleId": …}`，不需要车架号；登录授权和地址里的参数与 3.7.4 相同，不用签名。成功时 `resultCode` 为 `0000`。
+有两个接口，都没有公开文档、只读、不用签名，登录授权和地址里的参数与 3.7.4 相同，只对蔚来账号查询。成功时 `resultCode` 为 `0000`。每辆车每天读一次第一个，读不到才用第二个。
+
+**「我的权益」**（网页 `app.nio.com/app/app_interests_h5`，模块 10064）列出全部权益，包括每月 4 次、6 次的免费换电：GET `https://gateway-front-external.nio.com/moat/2001257/n/a/equity/center/getCardEquityList?vehicleId=…&accountId=…`，`accountId` 为登录的用户编号。同一服务还有权益转移，不在白名单里。
+
+- `resultData.cardVoList[]` 每项一种权益：`equityName`、`equityCode`（免费换电 `free_battery_exchange`、异地加电 `outrange_charging`）、`totalAmount`、`usedAmount`、`residualAmount`（不限时都是 `-999`）、`unitText`（`次`、`度`、`GB`）、`equityBeginTime` / `equityEndTime`（毫秒）、`describe`、`useAvailable`（1 为不可用）和 `cardStyle.timeDescribeType`。取这两种代码或名称含「换电」、按次数计算或不限次数的。
+- `timeDescribeType` 决定网页怎样写起止日：`current_cycle`「当前周期」、`current_month`「当前月份」、`current_year`「当前年份」、`year`「年度」是这一期的，`period`「有效期」是整个权益的。写着「每…」而起止日是有效期的，以及没有见过的写法，次数照用，日期当作不知道。
+- 2027-01-02 用真实账号读过一次：异地加电每年 12 次、已用 10 次、剩 2 次，`current_cycle`，末日 2027-06-29，与下面的接口一致。**按月的免费换电没有读过**，写法来自网页代码和车主的截图。
+
+**「服务和权益」**，和服务订单（3.3）是同一个服务：POST `https://gateway-front-external.nio.com/moat/1100367/api/v1/otd/car/consumer/order/service/v3/init`。表单只有 `bizData`，内容为 `{"vehicleId": …}`，不需要车架号。
+
 - `resultData.getConsumerInfos[]` 每项是一种权益，没有权益时为空数组。取 `useDetails[]` 中名称（`subGoodsName`，没有时用 `versionName`）含「加电」或「换电」、按次数计算或 `isUnlimited` 的一行：`total`、`usedTotal`，以及权益的 `stockBeginTime` / `stockEndTime`。家充桩等其他权益和按度数计算的不取。
-- 实测只见过一种：`全年异地加电`，每年 12 次，`useDetailDescription` 为 `每年不超过12次 已用10次`，与订单里用了车主权益的换电一致。按月的没有见过。首任车主的「终身免费换电」在 APP 里没有次数（issue #201 的截图），名称含「终身」和「换电」就当作不限次数，排在有次数的权益前面；实际返回没有见过，所以换电订单里最近还在用终身权益时也算，之后有一次自己全额付钱就不再算（见 3.7.6.3）。返回里没有写明哪里能用，所以按以前的换电推断：免费的都在服务区或停车区，且在别处付过钱时，才说只有高速站能用。
-- 每辆车每天一次，只对蔚来账号查询。读不到时继续用上次的，直到它的最后一天。
+- 实测只见过 `全年异地加电`，每年 12 次，`useDetailDescription` 为 `每年不超过12次 已用10次`，与订单里用了车主权益的换电一致。按月的没有见过。
 
-**到期前提醒用另一个接口（crates/nio-mated/src/expiring_swaps.rs）。** 「我的权益」页（网页 `app.nio.com/app/app_interests_h5`，模块 10064）列出全部权益，包括每月 4 次、6 次的免费换电：GET `https://gateway-front-external.nio.com/moat/2001257/n/a/equity/center/getCardEquityList?vehicleId=…&accountId=…`，只读，`accountId` 为登录的用户编号，登录授权和其余参数与 3.7.4 相同，不用签名。同一服务还有权益转移，不在白名单里。
+**次数怎么算：**
 
-- 成功时 `resultCode` 为 `0000`，`resultData.cardVoList[]` 每项一种权益：`equityName`、`equityCode`（免费换电 `free_battery_exchange`、异地加电 `outrange_charging`）、`totalAmount`、`usedAmount`、`residualAmount`（不限时都是 `-999`）、`unitText`（`次`、`度`、`GB`）、`equityBeginTime` / `equityEndTime`（毫秒）、`describe`、`useAvailable`（1 为不可用）和 `cardStyle.timeDescribeType`。
-- `timeDescribeType` 决定网页怎样写起止日：`current_cycle`「当前周期」、`current_month`「当前月份」、`current_year`「当前年份」、`year`「年度」是这一期的，`period`「有效期」是整个权益的。写着「每…」而起止日是有效期的，不当作这一期的末日，不提醒；没有见过的写法也不提醒。
-- 2027-01-02 用真实账号读过一次：异地加电每年 12 次、已用 10 次、剩 2 次，`current_cycle`，末日 2027-06-29，与上面的接口一致。**按月的免费换电没有读过**，写法来自网页代码和车主的截图。
-- 每辆车每天一次；有要提醒的时，次数超过 1 小时没有读过就先重读。只对蔚来账号查询。
+- 读到以后的换电，从用的那种权益里扣：订单列表标了权益、没有名称的算异地加电，详情里写着「免费换电权益」的（3.7.6.3）算免费换电。用免费次数充电要等下次读到才会扣。被拒绝时继续用上次的次数和时间，直到它的最后一天。
+- 有几种时显示还有剩余的；免费换电排在异地加电前面。
+- 不限次数：接口里没有次数的，或换电订单最近还在用名称含「终身」的权益，之后有一次自己全额付钱就不再算（见 3.7.6.3）。接口里有免费换电的次数时以次数为准，因为蔚来把每月 6 次的也叫「终身免费换电权益(每月6次)」。
+- 没有写明哪里能用，所以异地加电按以前的换电推断：免费的都在服务区或停车区，且在别处付过钱时，才说只有高速站能用。
 
 ### 3.7.6.3 每次换电的新增电量和实付（crates/nio-mated/src/swap_payments.rs）
 
@@ -452,7 +460,7 @@ src/lib/nio-api-errors.ts 的错误类与映射：
 | `guard` / `守卫模式告警` | `offcar_mode_status.defender_mode >= 2` 且 `defender_mode_warn_count > 0` | `这次开启后已告警 <N> 次，录像请在蔚来 APP 查看`；次数增加时再提醒 | `null` |
 | `warning` / `车辆报警` | `payload.data.alarm` 里有带文字的报警（`wti_info.app_display`，没有时用 `description`） | 去重后用 `；` 连接；出现新的一条时再提醒 | 24 小时 |
 
-免费换电（`free_swap`，crates/nio-mated/src/free_swaps.rs）不走上表，状态存在数据库：电量 ≤ 40%、近 3 小时开了 100 公里以上、读到或填过权益且还有剩余次数时提醒一次，电量回到 50% 以上（换过电或充过电）后才会再提醒。有次数限制的，订单超过 1 小时没有读过就先刷新，刷新不成功时不提醒，1 小时后再试。
+免费换电（`free_swap`，crates/nio-mated/src/free_swaps.rs）不走上表，状态存在数据库：电量 ≤ 40%、近 3 小时开了 100 公里以上、读到的权益还有剩余次数时提醒一次，电量回到 50% 以上（换过电或充过电）后才会再提醒。次数超过 1 小时没有读过的，电量到 45% 就先重读。蔚来拒绝时改为刷新订单，扣掉读到以后的换电；订单也刷新不成功，或最近的换电还不知道用什么抵扣的，就不提醒，1 小时后再试。
 
 免费换电到期前（同一个开关 `free_swap`，crates/nio-mated/src/expiring_swaps.rs）：还有剩余次数、离这一期最后一天还有 3 天或更少（含最后一天当天）时提醒一次，每种权益、每一期各一次。北京时间 9 点后才发，免打扰时段内不发，结束后补发，写当时还剩几天。发之前次数要在 1 小时内读到，读不到就不发，1 小时后再试。有不限次数的免费换电时不提醒。随行程读取每 10 分钟判断一次，车停着也一样。
 

@@ -131,8 +131,7 @@ pub(crate) async fn read_trips(
     }
     if nio {
         for (keeper, car) in &keepers {
-            crate::free_swaps::read_perk(&mut reader, store, keeper, car, now).await;
-            crate::expiring_swaps::read(&mut reader, store, keeper, car, now).await;
+            crate::free_swaps::read_perks(&mut reader, store, keeper, car, now).await;
         }
     }
     let mut shown = Vec::new();

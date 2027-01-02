@@ -11,7 +11,7 @@ use crate::{Result, Store};
 
 const NIO_DOCUMENT: &str = "nio_perk";
 const REMINDER: &str = "swap_perk_reminder";
-const ENDING: &str = "swap_perks_ending";
+const LIST: &str = "swap_perks";
 
 /// The same as NIO counts it. Charging takes from it as well.
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
@@ -29,8 +29,9 @@ pub struct NioPerk {
 #[derive(Debug, Clone, Default, PartialEq, Serialize, Deserialize)]
 #[serde(default)]
 pub struct NioPerkAnswer {
-    /// When NIO was asked.
+    /// When these numbers were read, and when NIO was last asked: it may have refused.
     pub at: i64,
+    pub asked_at: i64,
     pub perk: Option<NioPerk>,
 }
 
@@ -62,45 +63,53 @@ pub struct PerkReminder {
     pub asked_at: i64,
 }
 
-/// Free swaps that are left in the current period and are lost when it ends.
-#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
-pub struct EndingPerk {
-    /// In NIO's words, such as `免费换电`.
-    pub name: String,
-    pub left: i64,
-    /// Last day of the period, `YYYY-MM-DD`.
-    pub last: String,
-}
-
+/// The free swaps among the benefits that NIO's app lists for a car.
 #[derive(Debug, Clone, Default, PartialEq, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase", default)]
-pub struct EndingPerks {
+pub struct SwapPerks {
     /// When these numbers were read, and when NIO was last asked: it may have refused.
     pub at: i64,
     pub asked_at: i64,
     /// Whether they are to be read again before the owner is told.
     pub again: bool,
-    pub perks: Vec<EndingPerk>,
-    /// The [`EndingPerk::id`] of those the owner was told about.
+    pub perks: Vec<NioPerk>,
+    /// The [`NioPerk::id`] of those the owner was told about before they ended.
     pub told: Vec<String>,
 }
 
-impl EndingPerk {
+impl NioPerk {
+    pub fn left(&self) -> Option<i64> {
+        self.total.map(|total| (total - self.used).max(0))
+    }
+
     /// The same name comes back with the next period. Begins with the last day.
     pub fn id(&self) -> String {
-        format!("{} {}", self.last, self.name)
+        format!("{} {}", self.last.as_deref().unwrap_or_default(), self.name)
     }
 
     /// 0 on the last day, negative after it.
     pub fn days_left(&self, now: i64) -> Option<i64> {
         let today = day_number(&local_day_key(now, SHANGHAI_OFFSET_MS))?;
-        Some(day_number(&self.last)? - today)
+        Some(day_number(self.last.as_deref()?)? - today)
+    }
+
+    /// For swaps and charging away from home; the others are free swaps anywhere.
+    fn is_away(&self) -> bool {
+        self.name.contains("异地") || !self.name.contains("换电")
+    }
+
+    /// `by` is the benefit a swap was paid with. It is `None` for the ones away from home, which the
+    /// order list marks without a name.
+    fn pays(&self, by: Option<&str>) -> bool {
+        match self.is_away() {
+            true => by.is_none_or(|by| by.contains("异地")),
+            false => by.is_some_and(|by| by.contains("免费换电")),
+        }
     }
 }
 
-/// Whether the benefit with a number was used. Those are the ones that the order list marks; for the
-/// others, the name of the benefit has been read.
-fn counted(swap: &Swap) -> bool {
+/// Whether the order list marks it as paid with the benefit away from home.
+fn marked(swap: &Swap) -> bool {
     swap.benefit && swap.covered_by.is_none()
 }
 
@@ -111,20 +120,11 @@ fn highway_only(swaps: &[Swap]) -> bool {
         let name = swap.station.as_deref().unwrap_or_default();
         name.contains("服务区") || name.contains("停车区")
     };
-    let mut free = swaps.iter().filter(|swap| counted(swap)).peekable();
+    let mut free = swaps.iter().filter(|swap| marked(swap)).peekable();
     let mut paid = swaps.iter().filter(|swap| {
         swap.station.is_some() && swap.saved.is_none() && swap.cost.is_some_and(|cost| cost > 0.0)
     });
     free.peek().is_some() && free.all(|swap| highway(&swap)) && paid.any(|swap| !highway(&swap))
-}
-
-impl NioPerkAnswer {
-    fn in_use(&self, today: &str) -> Option<&NioPerk> {
-        let perk = self.perk.as_ref()?;
-        // Until the new period has been read, the old numbers mean nothing.
-        let over = perk.last.as_deref().is_some_and(|last| last < today);
-        (!over).then_some(perk)
-    }
 }
 
 impl Store {
@@ -147,12 +147,26 @@ impl Store {
 
     /// Free swaps for life come before a benefit with a number: they need none.
     pub fn swap_perk(&self, profile: &str, vehicle_id: &str, now: i64) -> Result<Option<PerkUse>> {
-        let answer = self.nio_perk(profile, vehicle_id)?;
-        let listed = answer.in_use(&local_day_key(now, SHANGHAI_OFFSET_MS));
+        let (list, other) = (
+            self.swap_perks(profile, vehicle_id)?,
+            self.nio_perk(profile, vehicle_id)?,
+        );
+        // Until the new period has been read, the old numbers mean nothing.
+        let current = |perk: &NioPerk| perk.days_left(now).is_none_or(|days| days >= 0);
+        let (mut at, mut perks) = (list.at, list.perks);
+        perks.retain(current);
+        // The other page does not show all of them: only when there is nothing in the list.
+        if perks.is_empty() && other.at > at {
+            at = other.at;
+            perks.extend(other.perk.filter(current));
+        }
         let swaps = self.swap_archive(profile, vehicle_id)?.swaps;
         let latest = self.latest_benefit(profile, vehicle_id)?;
+        // NIO also calls six swaps a month 「终身免费换电权益(每月6次)」.
+        let numbered = |perk: &NioPerk| !perk.is_away() && perk.total.is_some();
         let for_life = latest.as_ref().filter(|name| name.contains("终身"));
-        let endless = listed.filter(|perk| perk.total.is_none());
+        let for_life = for_life.filter(|_| !perks.iter().any(numbered));
+        let endless = perks.iter().find(|perk| perk.total.is_none());
         if let Some(name) = for_life.or(endless.map(|perk| &perk.name)) {
             return Ok(Some(PerkUse {
                 name: name.clone(),
@@ -165,19 +179,29 @@ impl Store {
                 other: None,
             }));
         }
-        let since = |swap: &&Swap| counted(swap) && swap.start_at > answer.at;
-        Ok(listed.map(|perk| {
-            let used = perk.used + swaps.iter().filter(since).count() as i64;
-            PerkUse {
-                name: perk.name.clone(),
-                count: perk.total,
-                highway_only: latest.is_none() && highway_only(&swaps),
-                first: perk.first.clone(),
-                last: perk.last.clone(),
-                used,
-                left: perk.total.map(|total| (total - used).max(0)),
-                other: latest,
-            }
+        let other = latest.as_deref();
+        let other = other.filter(|name| !perks.iter().any(|perk| perk.pays(Some(name))));
+        let other = other.map(str::to_string);
+        for perk in &mut perks {
+            let since = swaps
+                .iter()
+                .filter(|swap| swap.benefit && swap.start_at > at);
+            let since = since.filter(|swap| perk.pays(swap.covered_by.as_deref()));
+            perk.used += since.count() as i64;
+        }
+        // The one that pays for the next swap: free anywhere comes first, as long as some are left.
+        let perk = perks
+            .into_iter()
+            .min_by_key(|perk| (perk.left() == Some(0), perk.is_away()));
+        Ok(perk.map(|perk| PerkUse {
+            highway_only: perk.is_away() && latest.is_none() && highway_only(&swaps),
+            left: perk.left(),
+            name: perk.name,
+            count: perk.total,
+            first: perk.first,
+            last: perk.last,
+            used: perk.used,
+            other,
         }))
     }
 
@@ -199,22 +223,41 @@ impl Store {
         self.write_document(profile, vehicle_id, REMINDER, Some(&value), now)
     }
 
-    pub fn ending_perks(&self, profile: &str, vehicle_id: &str) -> Result<EndingPerks> {
-        let saved = self.read_document(profile, vehicle_id, ENDING)?;
+    pub fn swap_perks(&self, profile: &str, vehicle_id: &str) -> Result<SwapPerks> {
+        let saved = self.read_document(profile, vehicle_id, LIST)?;
         Ok(saved
             .and_then(|value| serde_json::from_value(value).ok())
             .unwrap_or_default())
     }
 
-    pub fn save_ending_perks(
+    pub fn save_swap_perks(
         &self,
         profile: &str,
         vehicle_id: &str,
-        perks: &EndingPerks,
+        perks: &SwapPerks,
         now: i64,
     ) -> Result<()> {
         let value = serde_json::to_value(perks).unwrap_or_default();
-        self.write_document(profile, vehicle_id, ENDING, Some(&value), now)
+        self.write_document(profile, vehicle_id, LIST, Some(&value), now)
+    }
+
+    /// Has the numbers read again with the next round, at most once in `pause`. Another thread may be
+    /// saving what it read.
+    pub fn want_swap_perks(
+        &self,
+        profile: &str,
+        vehicle_id: &str,
+        now: i64,
+        pause: i64,
+    ) -> Result<()> {
+        let tx = crate::write_tx(&self.conn)?;
+        let mut saved = self.swap_perks(profile, vehicle_id)?;
+        if !saved.again && now - saved.asked_at >= pause {
+            saved.again = true;
+            self.save_swap_perks(profile, vehicle_id, &saved, now)?;
+        }
+        tx.commit()?;
+        Ok(())
     }
 
     /// When the orders of the account were last read.
