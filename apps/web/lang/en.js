@@ -734,7 +734,7 @@ window.nioWords = {
   "删除更换记录": "Delete this change",
   "保存车辆设置": "Save vehicle settings",
   "可用电池容量（kWh）": "Usable battery capacity (kWh)",
-  "还没有蔚来的读数时，行程电耗和充电量按它计算。留空保持当前设置，默认 75 kWh。": "Trip energy use and charged energy are calculated from it until NIO provides a reading. Leave empty to keep the current setting. The default is 75 kWh.",
+  "填实际可用容量，不是标称容量；换电后电量不到 100% 不用折算。还没有蔚来的读数时，行程电耗和充电量按它计算。留空保持当前设置，默认 75 kWh。": "Enter the usable capacity, not the nominal one. No need to adjust it when a swapped battery is below 100%. Trip energy use and charged energy are calculated from it until NIO provides a reading. Leave empty to keep the current setting. The default is 75 kWh.",
   "换过不同容量的电池（可选）": "Battery changed to another size (optional)",
   "从更换日期起按新容量计算，之前的记录仍按原来的容量。同容量换电不用填写。": "The new capacity applies from that date, and earlier records keep the old one. Swaps for the same size don't need an entry.",
   "添加一次更换": "Add a change",

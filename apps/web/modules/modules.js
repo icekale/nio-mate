@@ -2273,7 +2273,7 @@ async function renderSettingsPage(ctx) {
   const lfpInput = make('input', { type: 'checkbox', name: 'lfpBattery' });
   const carSave = make('button', { type: 'submit', class: 'btn primary', text: t`保存车辆设置`, disabled: true });
   const carForm = make('form', { class: 'settings-form', novalidate: true },
-    field(t`可用电池容量（kWh）`, usableInput, t`还没有蔚来的读数时，行程电耗和充电量按它计算。留空保持当前设置，默认 75 kWh。`),
+    field(t`可用电池容量（kWh）`, usableInput, t`填实际可用容量，不是标称容量；换电后电量不到 100% 不用折算。还没有蔚来的读数时，行程电耗和充电量按它计算。留空保持当前设置，默认 75 kWh。`),
     measuredNote,
     make('fieldset', { class: 'tariff-editor' },
       make('legend', { text: t`换过不同容量的电池（可选）` }),
