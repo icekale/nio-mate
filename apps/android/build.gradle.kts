@@ -56,10 +56,10 @@ abstract class BuildTailnet @Inject constructor(private val exec: ExecOperations
             workingDir(go)
             environment("CGO_ENABLED" to "1", "GOOS" to "android", "GOARCH" to "arm64")
             environment("CC", ndk.get().file("toolchains/llvm/prebuilt/$host/bin/aarch64-linux-android29-clang").asFile.path)
-            // -l 关掉内联，体积小一成；tags 去掉用不到的功能
+            // -l 关掉内联，体积小一成；tags 去掉用不到的功能；pack-dyn-relocs 压缩地址表，安卓 9 起能读
             commandLine(
                 "go", "build", "-buildmode=c-shared", "-trimpath", "-tags=" + go.resolve("tags").readText().trim(),
-                "-ldflags=-s -w -buildid= -extldflags=-Wl,-z,max-page-size=16384", "-gcflags=all=-l", "-o", library.path, ".",
+                "-ldflags=-s -w -buildid= -extldflags=-Wl,-z,max-page-size=16384,--pack-dyn-relocs=android+relr,--use-android-relr-tags", "-gcflags=all=-l", "-o", library.path, ".",
             )
         }
         library.resolveSibling("libtailnet.h").delete()
