@@ -1,38 +1,52 @@
 import { t } from "../../apps/web/i18n.js";
-import { localFetch } from "./local-api";
-export type StockStatus = "in_stock" | "out_of_stock" | "unknown" | "error" | "disabled";
+import { localFetch, sending } from "./local-api";
 
-export interface StockWatchItemSnapshot {
+type Status = "in_stock" | "out_of_stock" | "unknown" | "error" | "disabled";
+
+export interface StockWatchItem {
   id: string;
   name: string;
+  url: string;
+  /** 上次检查的时间，还没有检查过时为 0 */
+  at: number;
   ok: boolean;
-  status: StockStatus;
+  status: Status;
   label: string;
+  goodsName: string | null;
   detectedText: string | null;
   evidence: string | null;
-  goodsName: string | null;
-  at: number;
   error: string | null;
-  url: string;
+  /** 刚有货，还没有提醒过 */
   alert: boolean;
 }
 
 export interface StockWatchState {
-  items: StockWatchItemSnapshot[];
+  items: StockWatchItem[];
   pollSec: number;
   cookieConfigured?: boolean;
   tokenConfigured?: boolean;
 }
 
-export async function fetchStockWatch(): Promise<StockWatchState | null> {
+/** 没有成功时为 null，由页面决定怎么写 */
+async function ask<T>(path = "", init?: RequestInit): Promise<T | null> {
   try {
-    const res = await localFetch("/api/stock-watch");
-    if (!res.ok) return null;
-    return (await res.json()) as StockWatchState;
+    const response = await localFetch(`/api/stock-watch${path}`, init);
+    return response.ok ? await response.json() as T : null;
   } catch {
     return null;
   }
 }
+const change = async (path: string, body: object) =>
+  (await ask<{ state?: StockWatchState }>(path, sending("PUT", body)))?.state ?? null;
+
+export const fetchStockWatch = () => ask<StockWatchState>();
+export const saveStockWatchAuth = (login: { cookie?: string; token?: string }) => change("/auth", login);
+export const saveStockWatchPollSec = (pollSec: number) => change("/poll-sec", { pollSec });
+/** 马上检查；不写 `id` 时检查全部 */
+export const triggerStockWatchCheck = (id?: string) =>
+  ask<StockWatchState>(`/check${id ? `?id=${encodeURIComponent(id)}` : ""}`, { method: "POST" });
+/** 提醒已经显示，不用再提醒 */
+export const ackStockWatchAlert = async (id?: string): Promise<void> => { await ask("/ack-alert", sending("POST", id ? { id } : {})); };
 
 export const STOCK_WATCH_POLL_OPTIONS = [
   { sec: 60, label: t`1 分钟` },
@@ -41,113 +55,21 @@ export const STOCK_WATCH_POLL_OPTIONS = [
   { sec: 600, label: t`10 分钟` },
   { sec: 900, label: t`15 分钟` },
   { sec: 1800, label: t`30 分钟` },
-] as const;
+];
+export const formatStockWatchPollSec = (sec: number) => STOCK_WATCH_POLL_OPTIONS.find(option => option.sec === sec)?.label
+  ?? (sec % 60 ? t`每 ${sec} 秒` : t`每 ${sec / 60} 分钟`);
 
-export function formatStockWatchPollSec(pollSec: number): string {
-  const match = STOCK_WATCH_POLL_OPTIONS.find((opt) => opt.sec === pollSec);
-  if (match) return match.label;
-  if (pollSec % 60 === 0) return t`每 ${pollSec / 60} 分钟`;
-  return t`每 ${pollSec} 秒`;
-}
+const TONES = { in_stock: "success", out_of_stock: "danger", error: "warning", unknown: "neutral", disabled: "neutral" } as const;
+export const stockStatusTone = (status: Status) => TONES[status] ?? "neutral";
 
-export async function saveStockWatchAuth(input: {
-  cookie?: string;
-  token?: string;
-}): Promise<StockWatchState | null> {
-  try {
-    const res = await localFetch("/api/stock-watch/auth", {
-      method: "PUT",
-      headers: { "Content-Type": "application/json" },
-      body: JSON.stringify(input),
-    });
-    if (!res.ok) return null;
-    const data = (await res.json()) as { state?: StockWatchState };
-    return data.state ?? null;
-  } catch {
-    return null;
-  }
-}
-
-export async function saveStockWatchPollSec(pollSec: number): Promise<StockWatchState | null> {
-  try {
-    const res = await localFetch("/api/stock-watch/poll-sec", {
-      method: "PUT",
-      headers: { "Content-Type": "application/json" },
-      body: JSON.stringify({ pollSec }),
-    });
-    if (!res.ok) return null;
-    const data = (await res.json()) as { state?: StockWatchState };
-    return data.state ?? null;
-  } catch {
-    return null;
-  }
-}
-
-export async function triggerStockWatchCheck(targetId?: string): Promise<StockWatchState | null> {
-  try {
-    const query = targetId ? `?id=${encodeURIComponent(targetId)}` : "";
-    const res = await localFetch(`/api/stock-watch/check${query}`, { method: "POST" });
-    if (!res.ok) return null;
-    return (await res.json()) as StockWatchState;
-  } catch {
-    return null;
-  }
-}
-
-export async function ackStockWatchAlert(targetId?: string): Promise<void> {
-  try {
-    await localFetch("/api/stock-watch/ack-alert", {
-      method: "POST",
-      headers: { "Content-Type": "application/json" },
-      body: JSON.stringify(targetId ? { id: targetId } : {}),
-    });
-  } catch {
-    // ignore
-  }
-}
-
-export function stockStatusTone(
-  status: StockStatus,
-): "success" | "danger" | "warning" | "neutral" {
-  if (status === "in_stock") return "success";
-  if (status === "out_of_stock") return "danger";
-  if (status === "error") return "warning";
-  return "neutral";
-}
-
-export function stockWatchSummaryLabel(state: StockWatchState | null | undefined): string {
-  if (!state?.items.length) return t`尚未检查`;
-  if (state.items.some((item) => item.status === "in_stock")) return t`有货`;
-  if (state.items.some((item) => item.status === "error")) return t`检查失败`;
-  if (state.items.some((item) => item.status === "unknown")) return t`无法确认`;
-  return t`库存不足`;
-}
-
-export function stockWatchSummaryTone(
-  state: StockWatchState | null | undefined,
-): "success" | "danger" | "warning" | "neutral" {
-  if (!state?.items.length) return "neutral";
-  if (state.items.some((item) => item.status === "in_stock")) return "success";
-  if (state.items.some((item) => item.status === "error")) return "warning";
-  if (state.items.some((item) => item.status === "unknown")) return "warning";
-  return "danger";
-}
-
-/** 提醒有没有显示出来 */
-export async function notifyStockInStock(item: StockWatchItemSnapshot): Promise<boolean> {
+/** 用浏览器的通知提醒有货；没有显示出来时为 false */
+export async function notifyStockInStock({ name, goodsName, url }: StockWatchItem): Promise<boolean> {
   if (!("Notification" in window)) return false;
-
-  let permission = Notification.permission;
-  if (permission === "default") {
-    permission = await Notification.requestPermission();
-  }
-  if (permission !== "granted") return false;
-
-  const notification = new Notification(t`${item.name} 有货提醒`, {
-    body: item.goodsName ? t`${item.goodsName} 现在有货了` : t`监控的商品现在有货了`,
-  });
-  notification.onclick = () => {
-    window.open(item.url, "_blank", "noopener,noreferrer");
+  const allowed = Notification.permission === "default" ? await Notification.requestPermission() : Notification.permission;
+  if (allowed !== "granted") return false;
+  const notice = new Notification(t`${name} 有货提醒`, { body: goodsName ? t`${goodsName} 现在有货了` : t`监控的商品现在有货了` });
+  notice.onclick = () => {
+    window.open(url, "_blank", "noopener,noreferrer");
     window.focus();
   };
   return true;

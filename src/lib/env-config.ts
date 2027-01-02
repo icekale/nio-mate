@@ -1,47 +1,8 @@
+/** 服务器的设置。每一项都是文字，没有填写时是空的 */
 import { t } from "../../apps/web/i18n.js";
-import { localFetch } from "./local-api";
-export type VehicleEnv = {
-  NIO_VEHICLE_API_URL: string;
-  NIO_VEHICLE_ACCESS_TOKEN: string;
-  NIO_VEHICLE_USER_AGENT: string;
-  NIO_VEHICLE_API_METHOD: string;
-  NIO_VEHICLE_POLL_DRIVING_SEC: string;
-  NIO_VEHICLE_POLL_DAY_SEC: string;
-  NIO_VEHICLE_POLL_NIGHT_SEC: string;
-  NIO_DRIVE_TRACKING: string;
-  /** 暂停记录的车辆 id，逗号分隔 */
-  NIO_PAUSED_CARS: string;
-  NIO_CHECKIN_AUTO: string;
-  NIO_CHECKIN_RANDOM: string;
-  NIO_RADIO_CHECKIN_AUTO: string;
-  NIO_WELFARE_AUTO_COMPENSATE: string;
-  NIO_WELFARE_AUTO_CLAIM: string;
-  NIO_WELFARE_AUTO_CLAIM_CENTER: string;
-  NIO_WELFARE_AUTO_BROWSE: string;
-  NIO_WELFARE_AUTO_DAILY: string;
-  NIO_GROUP_BOX_AUTO_RECEIVE: string;
-  NIO_GROUP_BOX_LINKS: string;
-  NIO_LANDING_BOX_AUTO_OPEN: string;
-  NIO_ACTIVITY_AUTO_CHECKIN: string;
-  NIO_ACTIVITY_IDS: string;
-  NIO_MYSTERY_BOX_AUTO_OPEN: string;
-  NIO_MYSTERY_BOX_CHANNEL: string;
-  NIO_MYSTERY_BOX_BLACKBOX: string;
-  NIO_MYSTERY_BOX_APPVER: string;
-  NIO_MYSTERY_BOX_DEVICE_ID: string;
-  /** 乐道账号的每日刮卡和领奖 */
-  NIO_ONVO_DAILY_AUTO: string;
-  NIO_ONVO_AUTO_CLAIM: string;
-  /** 萤火虫账号的每日签到 */
-  NIO_FIREFLY_CHECKIN_AUTO: string;
-  NIO_FIREFLY_BROWSE_AUTO: string;
-  NIO_CHECKIN_API_URL: string;
-  NIO_CHECKIN_ACCESS_TOKEN: string;
-  NIO_VEHICLE_STATUS_URL: string;
-  NIO_JOURNEY_API_URL: string;
-  NIO_DAILY_API_URL: string;
-  NIO_VEHICLE_EXTRA_TOKEN: string;
-};
+import { answered, localFetch, sending } from "./local-api";
+
+type Texts<Key extends string> = Record<Key, string>;
 
 /** 签到页上改了就保存的项 */
 export type CheckinKey =
@@ -66,27 +27,17 @@ export type CheckinKey =
   | "NIO_FIREFLY_CHECKIN_AUTO"
   | "NIO_FIREFLY_BROWSE_AUTO";
 
-export type ChangeEnv = {
-  NIO_CHANGE_API_URL: string;
-  NIO_CHANGE_ACCESS_TOKEN: string;
-  NIO_CHANGE_USER_AGENT: string;
-  NIO_CHANGE_MOBILEINFO: string;
-  NIO_CHANGE_API_METHOD: string;
-  NIO_CHANGE_API_BODY: string;
-  NIO_CHANGE_API_MODE: string;
-  NIO_CHANGE_POLL_INTERVAL: string;
-};
+/** `NIO_PAUSED_CARS` 是暂停记录的车辆 id，逗号分隔 */
+export type VehicleEnv = Texts<CheckinKey
+  | "NIO_VEHICLE_API_URL" | "NIO_VEHICLE_API_METHOD" | "NIO_VEHICLE_ACCESS_TOKEN" | "NIO_VEHICLE_USER_AGENT"
+  | "NIO_VEHICLE_STATUS_URL" | "NIO_VEHICLE_EXTRA_TOKEN" | "NIO_JOURNEY_API_URL" | "NIO_DAILY_API_URL"
+  | "NIO_VEHICLE_POLL_DRIVING_SEC" | "NIO_VEHICLE_POLL_DAY_SEC" | "NIO_VEHICLE_POLL_NIGHT_SEC" | "NIO_DRIVE_TRACKING" | "NIO_PAUSED_CARS"
+  | "NIO_CHECKIN_API_URL" | "NIO_CHECKIN_ACCESS_TOKEN" | "NIO_MYSTERY_BOX_APPVER" | "NIO_MYSTERY_BOX_DEVICE_ID">;
 
-export type GeneralEnv = {
-  NIO_POLL_INTERVAL: string;
-  WEB_PORT: string;
-  NIO_TRAY_DISPLAY: string;
-};
+type ChangeEnv = Texts<"NIO_CHANGE_API_URL" | "NIO_CHANGE_API_METHOD" | "NIO_CHANGE_API_BODY" | "NIO_CHANGE_API_MODE"
+  | "NIO_CHANGE_ACCESS_TOKEN" | "NIO_CHANGE_USER_AGENT" | "NIO_CHANGE_MOBILEINFO" | "NIO_CHANGE_POLL_INTERVAL">;
 
-export type MapEnv = {
-  NIO_AMAP_WEB_SERVICE_KEY: string;
-  NIO_PLACE_NAMES: string;
-};
+type MapEnv = Texts<"NIO_AMAP_WEB_SERVICE_KEY" | "NIO_PLACE_NAMES">;
 
 export type MqttEnv = {
   NIO_MQTT_ENABLED: string;
@@ -110,137 +61,36 @@ export type AlertEnv = {
   NIO_TELEGRAM_CHAT_ID: string;
 };
 
+/** 一次读回来的全部设置 */
 export interface EnvConfigResponse {
   ok: boolean;
+  /** 存在哪个文件里 */
   path?: string;
+  general: Texts<"NIO_POLL_INTERVAL" | "NIO_TRAY_DISPLAY" | "WEB_PORT">;
   vehicle: VehicleEnv;
   change: ChangeEnv;
-  general: GeneralEnv;
   map: MapEnv;
   mqtt: MqttEnv;
   alerts: AlertEnv;
-  error?: string;
 }
 
-export interface EnvFieldDef {
-  key: string;
-  label: string;
-  type?: "text" | "password" | "textarea";
-  hint?: string;
-}
-
-export const VEHICLE_POLL_FIELDS: EnvFieldDef[] = [
-  {
-    key: "NIO_VEHICLE_POLL_DRIVING_SEC",
-    label: t`行驶中`,
-  },
-  {
-    key: "NIO_VEHICLE_POLL_DAY_SEC",
-    label: t`白天 09:00–17:00`,
-  },
-  {
-    key: "NIO_VEHICLE_POLL_NIGHT_SEC",
-    label: t`夜间 17:01–08:59`,
-  },
-];
-
-export const CHECKIN_API_FIELDS: EnvFieldDef[] = [
-  {
-    key: "NIO_CHECKIN_API_URL",
-    label: t`签到状态查询地址（GET，可选）`,
-    type: "textarea",
-    hint: t`GET https://gateway-front-external.nio.com/moat/10086//n/c/award/square?event=checkin&collection_id=...
-也可留空使用内置默认 URL；Widget 车辆接口已含签到时可不配`,
-  },
-  {
-    key: "NIO_CHECKIN_ACCESS_TOKEN",
-    label: t`签到 Authorization Token（可留空，沿用车辆 Token）`,
-    type: "password",
-  },
-];
-
-export const MAP_API_FIELDS: EnvFieldDef[] = [
-  {
-    key: "NIO_AMAP_WEB_SERVICE_KEY",
-    label: t`高德 Web 服务 Key（可选）`,
-    type: "password",
-    hint: t`留空时用 OpenStreetMap 查询地名`,
-  },
-];
-
-export const MQTT_FIELDS: EnvFieldDef[] = [
-  { key: "NIO_MQTT_URL", label: t`服务器地址`, hint: t`例如 mqtt://192.168.1.10:1883；加密连接用 mqtts://` },
-  { key: "NIO_MQTT_USERNAME", label: t`用户名（可选）` },
-  { key: "NIO_MQTT_PASSWORD", label: t`密码（可选）`, type: "password" },
-];
+/* ---------- 读和存 ---------- */
 
 /** 自动签到、领奖和开盒的开关按账号分开，在福利页面里是选中的账号；其他设置所有账号共用 */
-export async function fetchEnvConfig(): Promise<EnvConfigResponse> {
-  const res = await localFetch("/api/config");
-  const data = (await res.json()) as EnvConfigResponse;
-  if (!res.ok || !data.ok) {
-    throw new Error(data.error ?? t`加载配置失败 (${res.status})`);
-  }
-  return data;
-}
+export const fetchEnvConfig = async () =>
+  answered<EnvConfigResponse>(await localFetch("/api/config"), status => t`加载配置失败 (${status})`);
 
-export async function saveVehicleEnv(
-  vehicle: Partial<VehicleEnv>,
-): Promise<void> {
-  const res = await localFetch("/api/config/vehicle", {
-    method: "PUT",
-    headers: { "Content-Type": "application/json" },
-    body: JSON.stringify(vehicle),
-  });
-  const data = await res.json();
-  if (!res.ok || !data.ok) {
-    throw new Error(data.error ?? t`保存车辆配置失败 (${res.status})`);
-  }
-}
-
-export async function saveTrayEnv(display: string): Promise<void> {
-  const res = await localFetch("/api/config/tray", {
-    method: "PUT",
-    headers: { "Content-Type": "application/json" },
-    body: JSON.stringify({ NIO_TRAY_DISPLAY: display }),
-  });
-  const data = await res.json();
-  if (!res.ok || !data.ok) {
-    throw new Error(data.error ?? t`保存菜单栏配置失败 (${res.status})`);
-  }
-}
-
-export async function saveChangeEnv(change: Partial<ChangeEnv>): Promise<void> {
-  const res = await localFetch("/api/config/change", {
-    method: "PUT",
-    headers: { "Content-Type": "application/json" },
-    body: JSON.stringify(change),
-  });
-  const data = await res.json();
-  if (!res.ok || !data.ok) {
-    throw new Error(data.error ?? t`保存换电配置失败 (${res.status})`);
-  }
-}
-
-export async function saveMqttEnv(mqtt: Partial<MqttEnv>): Promise<void> {
-  const res = await localFetch("/api/config/mqtt", {
-    method: "PUT",
-    headers: { "Content-Type": "application/json" },
-    body: JSON.stringify(mqtt),
-  });
-  const data = await res.json();
-  if (!res.ok || !data.ok) throw new Error(data.error ?? t`保存 MQTT 设置失败 (${res.status})`);
-}
-
-export async function saveAlertEnv(alerts: Partial<AlertEnv>): Promise<void> {
-  const res = await localFetch("/api/config/alerts", {
-    method: "PUT",
-    headers: { "Content-Type": "application/json" },
-    body: JSON.stringify(alerts),
-  });
-  const data = await res.json();
-  if (!res.ok || !data.ok) throw new Error(data.error ?? t`保存提醒设置失败 (${res.status})`);
-}
+/** 只提交改了的几项 */
+const saver = <Env,>(group: string, failed: (status: number) => string) => async (changed: Partial<Env>): Promise<void> => {
+  await answered(await localFetch(`/api/config/${group}`, sending("PUT", changed)), failed);
+};
+export const saveVehicleEnv = saver<VehicleEnv>("vehicle", status => t`保存车辆配置失败 (${status})`);
+export const saveChangeEnv = saver<ChangeEnv>("change", status => t`保存换电配置失败 (${status})`);
+export const saveMapEnv = saver<MapEnv>("map", status => t`保存地图配置失败 (${status})`);
+export const saveMqttEnv = saver<MqttEnv>("mqtt", status => t`保存 MQTT 设置失败 (${status})`);
+export const saveAlertEnv = saver<AlertEnv>("alerts", status => t`保存提醒设置失败 (${status})`);
+const saveTray = saver<Texts<"NIO_TRAY_DISPLAY">>("tray", status => t`保存菜单栏配置失败 (${status})`);
+export const saveTrayEnv = (display: string) => saveTray({ NIO_TRAY_DISPLAY: display });
 
 export interface MonthlyReportResult {
   report: { title: string; body: string };
@@ -250,21 +100,34 @@ export interface MonthlyReportResult {
 }
 
 /** 按已保存的设置立刻发一份本月至今的月报 */
-export async function sendMonthlyReport(): Promise<MonthlyReportResult> {
-  const res = await localFetch("/api/monthly-report", { method: "POST" });
-  const data = await res.json();
-  if (!res.ok || !data.ok) throw new Error(data.error ?? t`发送失败 (${res.status})`);
-  return data;
-}
+export const sendMonthlyReport = async () =>
+  answered<MonthlyReportResult>(await localFetch("/api/monthly-report", { method: "POST" }), status => t`发送失败 (${status})`);
 
-export async function saveMapEnv(map: Partial<MapEnv>): Promise<void> {
-  const res = await localFetch("/api/config/map", {
-    method: "PUT",
-    headers: { "Content-Type": "application/json" },
-    body: JSON.stringify(map),
-  });
-  const data = await res.json();
-  if (!res.ok || !data.ok) {
-    throw new Error(data.error ?? t`保存地图配置失败 (${res.status})`);
-  }
-}
+/* ---------- 设置页上的输入框 ---------- */
+
+export type EnvFieldDef = { key: string; label: string; hint?: string; type?: "text" | "password" | "textarea" };
+
+export const VEHICLE_POLL_FIELDS: EnvFieldDef[] = [
+  { key: "NIO_VEHICLE_POLL_DRIVING_SEC", label: t`行驶中` },
+  { key: "NIO_VEHICLE_POLL_DAY_SEC", label: t`白天 09:00–17:00` },
+  { key: "NIO_VEHICLE_POLL_NIGHT_SEC", label: t`夜间 17:01–08:59` },
+];
+
+export const CHECKIN_API_FIELDS: EnvFieldDef[] = [
+  {
+    key: "NIO_CHECKIN_API_URL", label: t`签到状态查询地址（GET，可选）`, type: "textarea",
+    hint: t`GET https://gateway-front-external.nio.com/moat/10086//n/c/award/square?event=checkin&collection_id=...
+也可留空使用内置默认 URL；Widget 车辆接口已含签到时可不配`,
+  },
+  { key: "NIO_CHECKIN_ACCESS_TOKEN", label: t`签到 Authorization Token（可留空，沿用车辆 Token）`, type: "password" },
+];
+
+export const MAP_API_FIELDS: EnvFieldDef[] = [
+  { key: "NIO_AMAP_WEB_SERVICE_KEY", label: t`高德 Web 服务 Key（可选）`, hint: t`留空时用 OpenStreetMap 查询地名`, type: "password" },
+];
+
+export const MQTT_FIELDS: EnvFieldDef[] = [
+  { key: "NIO_MQTT_URL", label: t`服务器地址`, hint: t`例如 mqtt://192.168.1.10:1883；加密连接用 mqtts://` },
+  { key: "NIO_MQTT_USERNAME", label: t`用户名（可选）` },
+  { key: "NIO_MQTT_PASSWORD", label: t`密码（可选）`, type: "password" },
+];

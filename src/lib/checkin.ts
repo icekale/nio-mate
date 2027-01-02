@@ -1,81 +1,54 @@
+import { isRecord, type Block } from "./rvs-normalize";
+
 export interface CheckinData {
   checked_in: boolean;
   continuous_days: number;
+  /** 读到的那天，例如 2027-01-03 */
   run_day?: string;
   server_time?: number;
   request_id?: string | null;
 }
 
-function isRecord(v: unknown): v is Record<string, unknown> {
-  return Boolean(v) && typeof v === "object" && !Array.isArray(v);
+const YES: unknown[] = [true, 1, "1", "true"], NO: unknown[] = [false, 0, "0", "false"];
+const answerOf = (value: unknown) => YES.includes(value) ? true : NO.includes(value) ? false : undefined;
+function daysOf(value: unknown): number | undefined {
+  const days = typeof value === "string" && value.trim() ? Number(value) : value;
+  return Number.isFinite(days) ? days as number : undefined;
 }
 
-function parseCheckedIn(v: unknown): boolean | undefined {
-  if (v === true || v === 1 || v === "1" || v === "true") return true;
-  if (v === false || v === 0 || v === "0" || v === "false") return false;
-  if (typeof v === "boolean") return v;
-  return undefined;
+/** 从外到里的每一层。正常只有三四层，到第 9 层为止 */
+function* layers(value: unknown, left = 9): Generator<Block> {
+  if (!isRecord(value) || !left) return;
+  yield value;
+  for (const inner of Object.values(value)) yield* layers(inner, left - 1);
 }
 
-function parseDays(v: unknown): number | undefined {
-  if (typeof v === "number" && Number.isFinite(v)) return v;
-  if (typeof v === "string" && v.trim() !== "") {
-    const n = Number(v);
-    if (Number.isFinite(n)) return n;
-  }
-  return undefined;
-}
-
-/** 从签到 API 响应中提取 checked_in / continuous_days（兼容多层嵌套） */
+/**
+ * 今天签到了没有、连续几天；没有写签到状态时为 null。
+ * 几个接口把它放在不同的层里，车况接口还写成 `checked_in: { checked, days }`，所以一层层找，先找到的算数。
+ */
 export function extractCheckinFields(raw: unknown): Pick<CheckinData, "checked_in" | "continuous_days"> | null {
-  if (!isRecord(raw)) return null;
-
-  let checkedIn: boolean | undefined;
-  let days: number | undefined;
-
-  const visit = (obj: unknown, depth = 0) => {
-    if (!isRecord(obj) || depth > 8) return;
-    if (checkedIn === undefined) {
-      const direct = parseCheckedIn(obj.checked_in ?? obj.checkedIn);
-      if (direct !== undefined) checkedIn = direct;
-      if (isRecord(obj.checked_in)) {
-        const legacy = parseCheckedIn(obj.checked_in.checked);
-        if (legacy !== undefined) checkedIn = legacy;
-        const legacyDays = parseDays(obj.checked_in.days);
-        if (legacyDays !== undefined) days = legacyDays;
-      }
+  let checked: boolean | undefined, days: number | undefined;
+  for (const layer of layers(raw)) {
+    if (checked === undefined) {
+      const { checked_in: state } = layer;
+      checked = answerOf(isRecord(state) ? state.checked : state ?? layer.checkedIn);
+      if (isRecord(state)) days = daysOf(state.days) ?? days;
     }
-    if (days === undefined) {
-      const d = parseDays(obj.continuous_days ?? obj.continuous_checkin_days ?? obj.continuousDays ?? obj.days);
-      if (d !== undefined) days = d;
-    }
-    if (checkedIn !== undefined && days !== undefined) return;
-    for (const value of Object.values(obj)) {
-      visit(value, depth + 1);
-      if (checkedIn !== undefined && days !== undefined) return;
-    }
-  };
-
-  visit(raw);
-  if (checkedIn === undefined) return null;
-
-  return {
-    checked_in: checkedIn,
-    continuous_days: days ?? 0,
-  };
+    days ??= daysOf(layer.continuous_days ?? layer.continuous_checkin_days ?? layer.continuousDays ?? layer.days);
+    if (checked !== undefined && days !== undefined) break;
+  }
+  return checked === undefined ? null : { checked_in: checked, continuous_days: days ?? 0 };
 }
 
 export function normalizeCheckinData(raw: unknown): CheckinData | null {
-  if (!raw || typeof raw !== "object") return null;
-  const record = raw as Record<string, unknown>;
-  const extracted = extractCheckinFields(raw);
-  if (!extracted) return null;
-
+  const found = extractCheckinFields(raw);
+  if (!found) return null;
+  const { run_day, server_time, request_id } = raw as Block;
   return {
-    checked_in: extracted.checked_in,
-    continuous_days: extracted.continuous_days,
-    run_day: typeof record.run_day === "string" ? record.run_day : undefined,
-    server_time: typeof record.server_time === "number" ? record.server_time : undefined,
-    request_id: typeof record.request_id === "string" ? record.request_id : null,
+    ...found,
+    run_day: typeof run_day === "string" ? run_day : undefined,
+    server_time: typeof server_time === "number" ? server_time : undefined,
+    request_id: typeof request_id === "string" ? request_id : null,
   };
 }

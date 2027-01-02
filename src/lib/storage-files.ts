@@ -1,51 +1,26 @@
 import { language, t } from "../../apps/web/i18n.js";
 import { saveInApp } from "../../apps/web/modules/core.js";
 import { localDayKey } from "./date-utils";
-import { localFetch, workspaceKey } from "./local-api";
-export type StorageFileKind = "config" | "data";
+import { answered, localFetch, sending, workspaceKey } from "./local-api";
 
+/** 服务器存着的一个文件；还没有时大小和时间为 null */
 export interface StorageFileEntry {
   id: string;
+  kind: "config" | "data";
   label: string;
   path: string;
-  kind: StorageFileKind;
   exists: boolean;
   sizeBytes: number | null;
   modifiedAt: number | null;
 }
 
-export interface StorageFilesResponse {
-  ok: boolean;
-  dataDir: string;
-  userDataDir: string;
-  envFile: string;
-  files: StorageFileEntry[];
-  error?: string;
-}
+export const fetchStorageFiles = async () => answered<{ files: StorageFileEntry[] } & Record<"dataDir" | "userDataDir" | "envFile", string>>(
+  await localFetch("/api/storage-files"), status => t`无法加载文件列表 (${status})`);
 
 export function formatFileSize(bytes: number | null): string {
   if (bytes == null) return "—";
-  if (bytes < 1024) return `${bytes} B`;
-  if (bytes < 1024 * 1024) return `${(bytes / 1024).toFixed(1)} KB`;
-  return `${(bytes / (1024 * 1024)).toFixed(1)} MB`;
-}
-
-export async function fetchStorageFiles(): Promise<StorageFilesResponse> {
-  const res = await localFetch("/api/storage-files");
-  const data = (await res.json()) as StorageFilesResponse;
-  if (!res.ok || !data.ok) {
-    throw new Error(data.error ?? t`无法加载文件列表 (${res.status})`);
-  }
-  return data;
-}
-
-export interface BackupBundle {
-  ok?: boolean;
-  format: string;
-  version: number;
-  exportedAt: number;
-  files: Record<string, unknown>;
-  error?: string;
+  const kb = bytes / 1024;
+  return kb < 1 ? `${bytes} B` : kb < 1024 ? `${kb.toFixed(1)} KB` : `${(kb / 1024).toFixed(1)} MB`;
 }
 
 export function saveFile(name: string, file: Blob) {
@@ -69,9 +44,7 @@ export async function downloadEverything(): Promise<number> {
 
 /** 当前车辆的备份；正在看老伙伴时是它的 */
 export async function downloadBackup(): Promise<number> {
-  const res = await localFetch("/api/backup");
-  const data = (await res.json()) as BackupBundle;
-  if (!res.ok || !data.ok) throw new Error(data.error ?? t`导出失败 (${res.status})`);
+  const data = await answered<{ files?: Record<string, unknown> }>(await localFetch("/api/backup"), status => t`导出失败 (${status})`);
   const stamp = new Date().toISOString().slice(0, 19).replace(/[:T]/g, "-");
   const blob = new Blob([JSON.stringify(data)], { type: "application/json" });
   saveFile(`nio-mate-backup-${stamp}.json`, blob);
@@ -86,13 +59,8 @@ export async function restoreBackup(file: File): Promise<{ imported: string[]; c
   } catch {
     throw new Error(t`备份文件不是合法 JSON`);
   }
-  const res = await localFetch("/api/backup", {
-    method: "POST",
-    headers: { "Content-Type": "application/json" },
-    body: JSON.stringify(parsed),
-  });
-  const data = (await res.json()) as { ok?: boolean; imported?: string[]; companion?: boolean; error?: string };
-  if (!res.ok || !data.ok) throw new Error(data.error ?? t`恢复失败 (${res.status})`);
+  const data = await answered<{ imported?: string[]; companion?: boolean }>(
+    await localFetch("/api/backup", sending("POST", parsed)), status => t`恢复失败 (${status})`);
   if (data.companion) {
     // 「我的账号」里多了一位老伙伴
     if (workspaceKey) parent.postMessage("refresh-state", location.origin);

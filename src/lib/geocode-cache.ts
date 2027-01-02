@@ -4,52 +4,33 @@ import { mapCoordsFromGcj02 } from "./gcj02";
 import { localFetch, workspaceKey } from "./local-api";
 
 const CACHE_KEY = "nio_geocode_cache_v1" + (workspaceKey ?? "");
-const MAX_ENTRIES = 200;
-/** 约 100m 网格，减少重复请求 */
-const GRID_SCALE = 1000;
+const KEPT = 200;
+type Names = Record<string, { address: string; at: number }>;
 
-interface CacheEntry {
-  address: string;
-  at: number;
-}
+/** 约 100 米见方的一格用同一个地名 */
+const cellOf = (lat: number, lng: number) => [lat, lng].map(degrees => Math.round(degrees * 1000)).join(":");
 
-function gridKey(lat: number, lng: number): string {
-  return `${Math.round(lat * GRID_SCALE)}:${Math.round(lng * GRID_SCALE)}`;
-}
-
-function readCache(): Record<string, CacheEntry> {
+/** 列表里每个地点都要查，内容没变时不重新解析 */
+let parsed: { from: string | null; names: Names } = { from: null, names: {} };
+function savedNames(): Names {
   try {
-    const raw = localStorage.getItem(CACHE_KEY);
-    return raw ? (JSON.parse(raw) as Record<string, CacheEntry>) : {};
+    const from = localStorage.getItem(CACHE_KEY);
+    if (from !== parsed.from) parsed = { from, names: JSON.parse(from ?? "{}") as Names };
+    return parsed.names;
   } catch {
     return {};
   }
 }
 
-function writeCache(data: Record<string, CacheEntry>): void {
-  const keys = Object.keys(data);
-  if (keys.length > MAX_ENTRIES) {
-    keys
-      .sort((a, b) => data[a].at - data[b].at)
-      .slice(0, keys.length - MAX_ENTRIES)
-      .forEach((k) => delete data[k]);
-  }
+export const getCachedGeocode = (lat: number, lng: number): string | null => savedNames()[cellOf(lat, lng)]?.address ?? null;
+
+/** 记住查到的地名，只留最近的 200 个 */
+function remember(lat: number, lng: number, address: string) {
+  const names = Object.entries({ ...savedNames(), [cellOf(lat, lng)]: { address, at: Date.now() } });
+  const recent = names.sort(([, a], [, b]) => b.at - a.at).slice(0, KEPT);
   try {
-    localStorage.setItem(CACHE_KEY, JSON.stringify(data));
-  } catch {
-    /* quota */
-  }
-}
-
-export function getCachedGeocode(lat: number, lng: number): string | null {
-  const key = gridKey(lat, lng);
-  return readCache()[key]?.address ?? null;
-}
-
-export function setCachedGeocode(lat: number, lng: number, address: string): void {
-  const cache = readCache();
-  cache[gridKey(lat, lng)] = { address, at: Date.now() };
-  writeCache(cache);
+    localStorage.setItem(CACHE_KEY, JSON.stringify(Object.fromEntries(recent)));
+  } catch { /* 存不下时下次再查 */ }
 }
 
 /** 查询地名：填写了高德 Key 时用高德，否则用 OpenStreetMap；失败时抛出可直接显示的原因，地图上没有这里的地名时为 null。
@@ -59,7 +40,7 @@ export async function lookUpAddress(lat: number, lng: number): Promise<string | 
   const body = (await res.json().catch(() => ({}))) as { address?: string; error?: string; message?: string };
   if (body.error === "no_name") return null;
   if (!res.ok || !body.address) throw new Error(body.message ?? t`地名查询失败，请稍后重试`);
-  setCachedGeocode(lat, lng, body.address);
+  remember(lat, lng, body.address);
   return body.address;
 }
 

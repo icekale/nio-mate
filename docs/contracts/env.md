@@ -22,7 +22,7 @@
 
 | 变量 | 敏感 | 默认 | 说明 | 读取位置 |
 | --- | --- | --- | --- | --- |
-| `NIO_VEHICLE_API_URL` | 是 | （空） | 手动模式完整请求 URL（含 sign / timestamp）；留空时走蔚来账号会话或 widget 模式。 | crates/nio-mated/src/quick_auth.rs<br>crates/nio-mated/src/workspace.rs<br>src-tauri/src/main.rs<br>src/components/EnvConfigForm.tsx<br>src/lib/auth-slots.ts<br>src/lib/env-config.ts |
+| `NIO_VEHICLE_API_URL` | 是 | （空） | 手动模式完整请求 URL（含 sign / timestamp）；留空时走蔚来账号会话或 widget 模式。 | crates/nio-mated/src/quick_auth.rs<br>crates/nio-mated/src/workspace.rs<br>src-tauri/src/main.rs<br>src/components/EnvConfigForm.tsx<br>src/lib/env-config.ts |
 | `NIO_VEHICLE_ACCESS_TOKEN` | 是 | （空） | Authorization Bearer Token；签到与换电在各自 Token 缺省时回退到此值。 | crates/nio-mated/src/change.rs<br>crates/nio-mated/src/checkin.rs<br>crates/nio-mated/src/quick_auth.rs<br>crates/nio-mated/src/workspace.rs<br>src-tauri/src/main.rs<br>src/lib/env-config.ts |
 | `NIO_VEHICLE_USER_AGENT` | 否 | — | 缺省时 nio-api / widget / 签到各用内置 UA；组件模式与 RVS 模式内置 UA 不同。 | crates/nio-mated/src/checkin.rs<br>crates/nio-mated/src/workspace.rs<br>src/lib/env-config.ts |
 | `NIO_VEHICLE_API_METHOD` | 否 | `GET` | 统一转大写；非 GET/HEAD 且提供 body 时自动补 Content-Type: application/json。 | crates/nio-mated/src/workspace.rs<br>src/lib/env-config.ts |
@@ -54,11 +54,11 @@
 | `NIO_FIREFLY_CHECKIN_AUTO` | 否 | `0` | 萤火虫账号每天 9 点后自动签到。 | crates/nio-mated/src/accounts.rs<br>crates/nio-mated/src/firefly_welfare.rs<br>crates/nio-mated/src/workspace.rs<br>src/components/TaskPanel.tsx<br>src/lib/env-config.ts |
 | `NIO_FIREFLY_BROWSE_AUTO` | 否 | `0` | 萤火虫账号每天 9 点后自动完成萤光赛季里的浏览任务。 | crates/nio-mated/src/accounts.rs<br>crates/nio-mated/src/firefly_welfare.rs<br>crates/nio-mated/src/workspace.rs<br>src/components/FireflySeason.tsx<br>src/lib/env-config.ts |
 | `NIO_NOTIFY_WEBHOOK` | 是 | （空） | 签到、福利结果、各种提醒和月报的推送地址；飞书/企业微信/钉钉自动匹配消息体，否则发通用 JSON。 | crates/nio-mated/src/push.rs<br>crates/nio-mated/src/workspace.rs<br>src/components/AlertSettingsPanel.tsx<br>src/lib/env-config.ts |
-| `NIO_CHECKIN_API_URL` | 是 | （空） | 签到状态查询 GET 地址；留空或包含 /award_cn/checkin 时用内置 DEFAULT_CHECKIN_URL。 | crates/nio-mated/src/checkin.rs<br>crates/nio-mated/src/quick_auth.rs<br>crates/nio-mated/src/workspace.rs<br>src/lib/auth-slots.ts<br>src/lib/env-config.ts |
+| `NIO_CHECKIN_API_URL` | 是 | （空） | 签到状态查询 GET 地址；留空或包含 /award_cn/checkin 时用内置 DEFAULT_CHECKIN_URL。 | crates/nio-mated/src/checkin.rs<br>crates/nio-mated/src/quick_auth.rs<br>crates/nio-mated/src/workspace.rs<br>src/lib/env-config.ts |
 | `NIO_CHECKIN_ACCESS_TOKEN` | 是 | （空） | 签到 Token；缺省时依次回退 NIO_VEHICLE_ACCESS_TOKEN、NIO_ACCESS_TOKEN。 | crates/nio-mated/src/checkin.rs<br>crates/nio-mated/src/fetch.rs<br>crates/nio-mated/src/quick_auth.rs<br>crates/nio-mated/src/workspace.rs<br>src/lib/env-config.ts |
-| `NIO_VEHICLE_STATUS_URL` | 是 | （空） | 车况整包补充接口 URL；仅在已登录且 URL 属于当前车辆时合并。 | crates/nio-mated/src/quick_auth.rs<br>crates/nio-mated/src/vehicle_extra.rs<br>crates/nio-mated/src/workspace.rs<br>src/lib/auth-slots.ts<br>src/lib/env-config.ts |
-| `NIO_JOURNEY_API_URL` | 是 | （空） | 最近行程补充接口 URL。 | crates/nio-mated/src/quick_auth.rs<br>crates/nio-mated/src/vehicle_extra.rs<br>crates/nio-mated/src/workspace.rs<br>src/lib/auth-slots.ts<br>src/lib/env-config.ts |
-| `NIO_DAILY_API_URL` | 是 | （空） | 当日里程补充接口 URL。 | crates/nio-mated/src/quick_auth.rs<br>crates/nio-mated/src/vehicle_extra.rs<br>crates/nio-mated/src/workspace.rs<br>src/lib/auth-slots.ts<br>src/lib/env-config.ts |
+| `NIO_VEHICLE_STATUS_URL` | 是 | （空） | 车况整包补充接口 URL；仅在已登录且 URL 属于当前车辆时合并。 | crates/nio-mated/src/quick_auth.rs<br>crates/nio-mated/src/vehicle_extra.rs<br>crates/nio-mated/src/workspace.rs<br>src/lib/env-config.ts |
+| `NIO_JOURNEY_API_URL` | 是 | （空） | 最近行程补充接口 URL。 | crates/nio-mated/src/quick_auth.rs<br>crates/nio-mated/src/vehicle_extra.rs<br>crates/nio-mated/src/workspace.rs<br>src/lib/env-config.ts |
+| `NIO_DAILY_API_URL` | 是 | （空） | 当日里程补充接口 URL。 | crates/nio-mated/src/quick_auth.rs<br>crates/nio-mated/src/vehicle_extra.rs<br>crates/nio-mated/src/workspace.rs<br>src/lib/env-config.ts |
 | `NIO_VEHICLE_EXTRA_TOKEN` | 是 | （空） | 补充接口 Bearer Token；未配置时沿用车辆 Token。 | crates/nio-mated/src/quick_auth.rs<br>crates/nio-mated/src/workspace.rs<br>src/lib/env-config.ts |
 
 仅通过文件或环境变量设置：
@@ -73,7 +73,7 @@
 
 | 变量 | 敏感 | 默认 | 说明 | 读取位置 |
 | --- | --- | --- | --- | --- |
-| `NIO_CHANGE_API_URL` | 是 | （空） | 换电/服务订单完整请求 URL；空值与 NIO_CHANGE_API_MODE 决定 cursor/raw/params 模式。 | crates/nio-mated/src/change.rs<br>crates/nio-mated/src/quick_auth.rs<br>crates/nio-mated/src/workspace.rs<br>src/components/EnvConfigForm.tsx<br>src/lib/auth-slots.ts<br>src/lib/env-config.ts |
+| `NIO_CHANGE_API_URL` | 是 | （空） | 换电/服务订单完整请求 URL；空值与 NIO_CHANGE_API_MODE 决定 cursor/raw/params 模式。 | crates/nio-mated/src/change.rs<br>crates/nio-mated/src/quick_auth.rs<br>crates/nio-mated/src/workspace.rs<br>src/components/EnvConfigForm.tsx<br>src/lib/env-config.ts |
 | `NIO_CHANGE_ACCESS_TOKEN` | 是 | （空） | 换电 Token；请求时按 NIO_CHANGE_ACCESS_TOKEN → NIO_ACCESS_TOKEN → NIO_VEHICLE_ACCESS_TOKEN 去重依次尝试。 | crates/nio-mated/src/change.rs<br>crates/nio-mated/src/quick_auth.rs<br>crates/nio-mated/src/workspace.rs<br>src-tauri/src/main.rs<br>src/lib/env-config.ts |
 | `NIO_CHANGE_USER_AGENT` | 否 | `NextevCar/6.3.0 (com.do1.WeiLaiApp; build:2586; iOS 26.2.1)` | 缺省用内置 NextevCar UA；空字符串时因 \|\| 也回退内置 UA。 | crates/nio-mated/src/change.rs<br>crates/nio-mated/src/workspace.rs<br>src/lib/env-config.ts |
 | `NIO_CHANGE_MOBILEINFO` | 是 | — | 仅在显式非空时发送 mobileinfo 请求头。 | crates/nio-mated/src/change.rs<br>crates/nio-mated/src/workspace.rs<br>src/lib/env-config.ts |

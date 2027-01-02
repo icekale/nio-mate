@@ -1,5 +1,6 @@
 use serde::{Deserialize, Serialize};
 use serde_json::Value;
+use std::f64::consts::PI;
 
 pub const HISTORY_MAX_POINTS: usize = 2000;
 
@@ -27,66 +28,68 @@ fn is_valid_gps(lat: f64, lng: f64) -> bool {
         && !(lat == 0.0 && lng == 0.0)
 }
 
-const A: f64 = 6_378_245.0;
-const EE: f64 = 0.006_693_421_622_965_943;
+/// The Krasovsky ellipsoid that GCJ-02 is defined on: equatorial radius in metres and the square
+/// of its eccentricity.
+const AXIS: f64 = 6_378_245.0;
+const E2: f64 = 0.006_693_421_622_965_943;
 
-fn transform_lat(lng: f64, lat: f64) -> f64 {
-    let pi = std::f64::consts::PI;
-    let mut ret =
-        -100.0 + 2.0 * lng + 3.0 * lat + 0.2 * lat * lat + 0.1 * lng * lat + 0.2 * lng.abs().sqrt();
-    ret += ((20.0 * (6.0 * lng * pi).sin() + 20.0 * (2.0 * lng * pi).sin()) * 2.0) / 3.0;
-    ret += ((20.0 * (lat * pi).sin() + 40.0 * ((lat / 3.0) * pi).sin()) * 2.0) / 3.0;
-    ret += ((160.0 * ((lat / 12.0) * pi).sin() + 320.0 * ((lat * pi) / 30.0).sin()) * 2.0) / 3.0;
-    ret
+fn micro(degrees: f64) -> f64 {
+    (degrees * 1e6).round() / 1e6
 }
 
-fn transform_lng(lng: f64, lat: f64) -> f64 {
-    let pi = std::f64::consts::PI;
-    let mut ret =
-        300.0 + lng + 2.0 * lat + 0.1 * lng * lng + 0.1 * lng * lat + 0.1 * lng.abs().sqrt();
-    ret += ((20.0 * (6.0 * lng * pi).sin() + 20.0 * (2.0 * lng * pi).sin()) * 2.0) / 3.0;
-    ret += ((20.0 * (lng * pi).sin() + 40.0 * ((lng / 3.0) * pi).sin()) * 2.0) / 3.0;
-    ret += ((150.0 * ((lng / 12.0) * pi).sin() + 300.0 * ((lng / 30.0) * pi).sin()) * 2.0) / 3.0;
-    ret
+/// Four waves along one direction; the longer the period, the larger the swing.
+fn sway(at: f64, long: f64, longest: f64) -> f64 {
+    let wave = |size: f64, period: f64| size * (at * PI / period).sin();
+    wave(20.0, 1.0) + wave(40.0, 3.0) + wave(long, 12.0) + wave(longest, 30.0)
 }
 
+/// How many metres GCJ-02 moves a point north and east. The formula is public and its numbers are
+/// fixed; `gcj02ToWgs84` in `apps/web/modules/core.js` is the same one.
+fn shift_at(lng: f64, lat: f64) -> (f64, f64) {
+    let (x, y) = (lng - 105.0, lat - 35.0);
+    let root = x.abs().sqrt();
+    let ripple = 20.0 * (6.0 * x * PI).sin() + 20.0 * (2.0 * x * PI).sin();
+    let north = 2.0 * x + 3.0 * y + 0.2 * y * y + 0.1 * x * y + 0.2 * root - 100.0
+        + (ripple + sway(y, 160.0, 320.0)) * 2.0 / 3.0;
+    let east = x
+        + 2.0 * y
+        + 0.1 * x * x
+        + 0.1 * x * y
+        + 0.1 * root
+        + 300.0
+        + (ripple + sway(x, 150.0, 300.0)) * 2.0 / 3.0;
+    (north, east)
+}
+
+/// Takes and returns longitude first.
 pub fn gcj02_to_wgs84(lng: f64, lat: f64) -> (f64, f64) {
-    let pi = std::f64::consts::PI;
-    let d_lat = transform_lat(lng - 105.0, lat - 35.0);
-    let d_lng = transform_lng(lng - 105.0, lat - 35.0);
-    let rad_lat = (lat / 180.0) * pi;
-    let mut magic = rad_lat.sin();
-    magic = 1.0 - EE * magic * magic;
-    let sqrt_magic = magic.sqrt();
-    let adj_lat = (d_lat * 180.0) / (((A * (1.0 - EE)) / (magic * sqrt_magic)) * pi);
-    let adj_lng = (d_lng * 180.0) / ((A / sqrt_magic) * rad_lat.cos() * pi);
+    let (north, east) = shift_at(lng, lat);
+    // Metres to degrees: at this latitude the ellipsoid curves differently along and across.
+    let bulge = 1.0 - E2 * lat.to_radians().sin().powi(2);
+    let across = AXIS / bulge.sqrt();
+    let along = across * (1.0 - E2) / bulge;
     (
-        ((lng - adj_lng) * 1e6).round() / 1e6,
-        ((lat - adj_lat) * 1e6).round() / 1e6,
+        micro(lng - (east / (across * lat.to_radians().cos())).to_degrees()),
+        micro(lat - (north / along).to_degrees()),
     )
 }
 
-/// Converts NIO's GCJ-02 coordinates to WGS-84; outside China they pass through.
+/// NIO reports GCJ-02, the records keep WGS-84. Outside China there is no shift.
 pub fn map_coords_from_gcj02(lat: f64, lng: f64) -> (f64, f64) {
-    if !lat.is_finite() || !lng.is_finite() {
-        return (lat, lng);
-    }
     if !(72.0..=138.0).contains(&lng) || !(0.8..=56.0).contains(&lat) {
         return (lat, lng);
     }
-    let (wgs_lng, wgs_lat) = gcj02_to_wgs84(lng, lat);
-    (wgs_lat, wgs_lng)
+    let (lng, lat) = gcj02_to_wgs84(lng, lat);
+    (lat, lng)
 }
 
-/// The way back, for services that expect GCJ-02.
+/// The way back, for services that expect GCJ-02. There is no formula for it: start from the
+/// point itself and correct twice by how far off the result is.
 pub fn map_coords_to_gcj02(lat: f64, lng: f64) -> (f64, f64) {
-    let (mut gcj_lat, mut gcj_lng) = (lat, lng);
-    for _ in 0..2 {
-        let (back_lat, back_lng) = map_coords_from_gcj02(gcj_lat, gcj_lng);
-        gcj_lat += lat - back_lat;
-        gcj_lng += lng - back_lng;
-    }
-    (gcj_lat, gcj_lng)
+    (0..2).fold((lat, lng), |guess, _| {
+        let back = map_coords_from_gcj02(guess.0, guess.1);
+        (guess.0 + lat - back.0, guess.1 + lng - back.1)
+    })
 }
 
 fn num(value: Option<&Value>) -> Option<f64> {
@@ -333,6 +336,18 @@ pub fn append_snapshot_history(
 mod tests {
     use super::*;
     use serde_json::json;
+
+    /// The same points are checked against `core.js` in `scripts/coordinates.test.ts`.
+    #[test]
+    fn coordinates_match_the_web_pages() {
+        let cases: Vec<[f64; 4]> =
+            serde_json::from_str(include_str!("../../../fixtures/coordinates.json")).unwrap();
+        for [lat, lng, wgs_lat, wgs_lng] in cases {
+            assert_eq!(map_coords_from_gcj02(lat, lng), (wgs_lat, wgs_lng));
+            let back = map_coords_to_gcj02(wgs_lat, wgs_lng);
+            assert!((back.0 - lat).abs() < 1e-5 && (back.1 - lng).abs() < 1e-5);
+        }
+    }
 
     #[test]
     fn onvo_status_without_tyre_window_heating_still_normalizes() {
