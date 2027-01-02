@@ -18,7 +18,10 @@ pub const CHECKIN_HOUR: i64 = 9;
 pub const CHECKIN_RANDOM_START_HOUR: i64 = 9;
 pub const CHECKIN_RANDOM_END_HOUR: i64 = 22;
 pub const CHECKIN_RETRY_COOLDOWN_MS: i64 = 5 * 60_000;
+/// How often NIO is asked again on its own after it answered and the check-in did not work.
 pub const MAX_CHECKIN_ATTEMPTS: i64 = 4;
+/// Without an answer nothing is used up, so this goes on until the day ends.
+pub const OFFLINE_RETRY_MS: i64 = 30 * 60_000;
 pub const HISTORY_LIMIT: usize = 400;
 const RADIO_META_FILE: &str = "last-fetch-radio.json";
 const CARD_META_FILE: &str = "last-fetch-sign-card.json";
@@ -467,7 +470,20 @@ fn record_day_run(account_dir: &Path, file: &str, source: &str, now: i64, error:
         Some(_) => {
             let last = read_day_meta(account_dir, file, &day);
             let attempts = last.get("attempts").and_then(Value::as_i64).unwrap_or(0);
-            retry_meta(&day, now, attempts, false, source, error)
+            // The Radio check-in has no limit, so for it every failure counts to slow it down.
+            if file == CARD_META_FILE && error.is_some_and(nio_fetch::is_unreached) {
+                failure_meta(&day, now, attempts, OFFLINE_RETRY_MS, false, source, error)
+            } else {
+                failure_meta(
+                    &day,
+                    now,
+                    attempts + 1,
+                    backoff(attempts),
+                    false,
+                    source,
+                    error,
+                )
+            }
         }
     };
     let _ = write_json_atomic(&account_dir.join(file), &meta);
@@ -715,6 +731,8 @@ pub struct CheckinJob {
     pub renew: Option<RenewHook>,
     pub now: i64,
     pub submit: bool,
+    /// The owner asked for this run. It does not use up the tries of the automatic check-in.
+    pub by_hand: bool,
     /// Named in notifications when several accounts check in.
     pub account: Option<String>,
 }
@@ -738,6 +756,7 @@ impl CheckinJob {
             renew: None,
             now,
             submit: false,
+            by_hand: false,
             account: None,
         }
     }
@@ -955,26 +974,62 @@ async fn submit_daily_checkin<T: Transport>(
 
 // ---------------------------------------------------------------- run
 
-fn retry_meta(
+/// 5, 10, 20 and then 40 minutes.
+fn backoff(attempts: i64) -> i64 {
+    CHECKIN_RETRY_COOLDOWN_MS << attempts.clamp(0, 3)
+}
+
+fn failure_meta(
     day: &str,
     now: i64,
     attempts: i64,
+    pause: i64,
     pending: bool,
     source: &str,
     error: Option<&str>,
 ) -> Value {
-    let exponent = attempts.min(3) as u32;
-    let next_retry = now + CHECKIN_RETRY_COOLDOWN_MS * (1i64 << exponent);
     json!({
         "ok": false,
         "run_day": day,
         "at": now,
-        "attempts": attempts + 1,
+        "attempts": attempts,
         "pending": pending,
         "source": source,
-        "nextRetryAt": next_retry,
+        "nextRetryAt": now + pause,
         "error": error,
     })
+}
+
+/// What to remember of a failed run. Only an answer of NIO to an automatic run uses up a try: the
+/// owner may click as often as they like, and an outage must not cost the check-in of the day.
+fn failed_run(
+    job: &CheckinJob,
+    earlier: &Earlier,
+    pending: bool,
+    source: &str,
+    error: &str,
+) -> Value {
+    let Earlier { day, attempts, .. } = earlier;
+    let unreached = nio_fetch::is_unreached(error);
+    let counted = !job.by_hand && !unreached;
+    let pause = if unreached && !job.by_hand {
+        OFFLINE_RETRY_MS
+    } else if pending || !job.by_hand {
+        // When pending, the check-in may have arrived: it is not sent again until this has passed.
+        backoff(*attempts)
+    } else {
+        // The automatic check-in keeps its time.
+        (earlier.next_retry_at - job.now).max(CHECKIN_RETRY_COOLDOWN_MS)
+    };
+    let attempts = attempts + i64::from(counted);
+    failure_meta(day, job.now, attempts, pause, pending, source, Some(error))
+}
+
+/// How the runs before went on the same day.
+struct Earlier {
+    day: String,
+    attempts: i64,
+    next_retry_at: i64,
 }
 
 async fn perform_checkin<T: Transport>(
@@ -987,21 +1042,20 @@ async fn perform_checkin<T: Transport>(
     let day = local_day_key(job.now);
     let prev = read_checkin_meta(&job.account_dir);
     let same_day = prev.get("run_day").and_then(Value::as_str) == Some(day.as_str());
-    let attempts = if same_day {
-        prev.get("attempts").and_then(Value::as_i64).unwrap_or(0)
-    } else {
-        0
+    let number = |key: &str| prev[key].as_i64().filter(|_| same_day).unwrap_or(0);
+    let earlier = Earlier {
+        day,
+        attempts: number("attempts"),
+        next_retry_at: number("nextRetryAt"),
     };
     let mut pending = same_day && prev.get("pending").and_then(Value::as_bool) == Some(true);
-    let cooling_down =
-        pending && job.now < prev.get("nextRetryAt").and_then(Value::as_i64).unwrap_or(0);
+    let cooling_down = pending && job.now < earlier.next_retry_at;
     let mut source: &'static str = "checkin_api";
 
     let result = run_checkin_attempt(
         transport,
         job,
-        &day,
-        attempts,
+        &earlier,
         cooling_down,
         &mut pending,
         &mut source,
@@ -1025,7 +1079,7 @@ async fn perform_checkin<T: Transport>(
             record_auth_slot(&job.data_dir, false, Some(&err), job.now);
             post_checkin_fetch_log(&job.data_dir, "error", &err.message);
             if !cooling_down {
-                let meta = retry_meta(&day, job.now, attempts, pending, source, Some(&err.message));
+                let meta = failed_run(job, &earlier, pending, source, &err.message);
                 let _ = write_json_atomic(&job.account_dir.join("last-fetch-checkin.json"), &meta);
             }
             Err(err)
@@ -1036,8 +1090,7 @@ async fn perform_checkin<T: Transport>(
 async fn run_checkin_attempt<T: Transport>(
     transport: &T,
     job: &CheckinJob,
-    day: &str,
-    attempts: i64,
+    earlier: &Earlier,
     cooling_down: bool,
     pending: &mut bool,
     source: &mut &'static str,
@@ -1058,14 +1111,7 @@ async fn run_checkin_attempt<T: Transport>(
         // 上次结果不明时必须先取得明确的未签到状态，避免网络中断后直接重放 POST。
         *source = "checkin_submit";
         *pending = true;
-        let meta = retry_meta(
-            day,
-            job.now,
-            attempts,
-            *pending,
-            source,
-            Some("签到提交待确认"),
-        );
+        let meta = failed_run(job, earlier, *pending, source, "签到提交待确认");
         let _ = write_json_atomic(&job.account_dir.join("last-fetch-checkin.json"), &meta);
         let submitted = submit_daily_checkin(transport, job, &config).await?;
         payload = if extract_checkin_fields(&submitted).is_some_and(|f| f.0) {
@@ -1086,7 +1132,7 @@ async fn run_checkin_attempt<T: Transport>(
         job.profile.as_deref(),
         &payload,
         source,
-        day,
+        &earlier.day,
         job.now,
     );
     record_auth_slot(&job.data_dir, true, None, job.now);
@@ -1344,9 +1390,9 @@ pub async fn run_checkin_once(job: CheckinJob) -> FlightResult {
 
 /// Mirrors `runCheckinForce`: submit waits for any in-flight run, then runs once if still
 /// unconfirmed; non-submit behaves like `runCheckinOnce`.
-pub async fn run_checkin_force(job: CheckinJob, submit: bool) -> FlightResult {
+pub async fn run_checkin_force(mut job: CheckinJob, submit: bool) -> FlightResult {
+    job.by_hand = true;
     if !submit {
-        let mut job = job;
         job.submit = false;
         return run_checkin_once(job).await;
     }
