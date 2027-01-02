@@ -333,6 +333,10 @@ The development server forwards `/api` and `/data` to `http://localhost:17861`. 
 
 ## Changelog
 
+### Unreleased
+
+- **Service orders no longer say that a specialist is being found**: the details of a workshop visit, a car wash at home and similar orders had a "Hint" line with this message, even after the service was finished or cancelled. NIO does not update it as the service goes on, so the line is gone. The "Status" column shows the progress.
+
 ### v2.19.0
 
 - **A notification before free battery swaps expire**: if some of the free swaps for the month or year are unused, you are told once, 3 days before they expire, how many are left and on which day they end. It is sent after 9:00 Beijing time, or once the quiet hours are over. The number comes from "My benefits" (我的权益) in the NIO app and is read again before sending; if that fails, nothing is sent. Unlimited swaps are left out. It shares the "Free battery swaps" switch under "Notifications" with the one for long trips. Only for NIO accounts; 4 or 6 swaps a month have not been tried with a real account yet.

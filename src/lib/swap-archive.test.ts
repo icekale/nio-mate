@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import test from "node:test";
-import { analyzeServiceOrders, orderAmount, shortStationName, type ChangeResponse, type ServiceOrder } from "./change";
+import { analyzeServiceOrders, orderAmount, orderDetailLines, shortStationName, type ChangeResponse, type ServiceOrder } from "./change";
 import { batteryStays, costOf, gapText, longTrips, perkReview, swapBill, swapBills, swapCosts, usualGap, type Swap } from "./swap-archive";
 
 const HOUR = 3600_000;
@@ -31,6 +31,12 @@ test("服务订单：用权益的换电按实付算，仍能看到原价", () =>
   assert.equal(summary.swapSpent, 177.89);
   // 取消的那笔不算
   assert.equal(summary.swapSaved.toFixed(2), "333.67");
+});
+
+test("服务订单的详情不写蔚来完成后也不更新的「正在匹配专员接单」", () => {
+  const extendInfo = { welcome_message: "请耐心等待，正在匹配专员接单", dealer_info: { dealer_name: "示例服务中心", dealer_address: "示例路 1 号" } };
+  const lines = orderDetailLines({ orderNo: "1", orderType: "nsom_so_maintenance", orderStatusName: "服务已完成", createTime: 1, extendInfo } as unknown as ServiceOrder);
+  assert.deepEqual(lines.map(line => line.value), ["1", "示例服务中心 示例路 1 号"]);
 });
 
 test("站名去掉前后的“蔚来换电站”", () => {
