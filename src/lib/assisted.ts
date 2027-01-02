@@ -1,3 +1,4 @@
+import { t } from "../../apps/web/i18n.js";
 import { inPeriod, wholeMonths, type Period, type Span, type VehicleStatistics } from "./statistics";
 
 /** 蔚来统计的辅助驾驶用量，里程为公里 */
@@ -83,11 +84,11 @@ export function assistedSummary(all: VehicleStatistics[], period: Period, keys: 
 }
 
 const KINDS: Record<string, { name: string; unit: string }> = {
-  nop_distance: { name: "NOP+ 里程", unit: "km" },
-  nop_duration: { name: "NOP+ 时长", unit: "小时" },
-  zero_nop_brake_trip_count: { name: "零重刹行程", unit: "次" },
-  zero_touch_trip_count: { name: "零介入行程", unit: "次" },
-  sapa_count: { name: "智能泊车", unit: "次" },
+  nop_distance: { name: t`NOP+ 里程`, unit: "km" },
+  nop_duration: { name: t`NOP+ 时长`, unit: t`小时‖单位` },
+  zero_nop_brake_trip_count: { name: t`零重刹行程`, unit: t`次‖辅助驾驶` },
+  zero_touch_trip_count: { name: t`零介入行程`, unit: t`次‖辅助驾驶` },
+  sapa_count: { name: t`智能泊车`, unit: t`次‖辅助驾驶` },
 };
 
 export interface AssistedStep {
