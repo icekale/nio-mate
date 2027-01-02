@@ -1,6 +1,6 @@
 import { t } from "../../apps/web/i18n.js";
 import type { Brand, PageId } from "../../apps/web/nav.js";
-import { formatChargingPowerKw, isParked, openings, tyreReadings } from "../../apps/web/car-status.js";
+import { formatChargingPowerKw, isParked, openings, tyreReadings, windowOpen } from "../../apps/web/car-status.js";
 import { chargeEnd } from "../../apps/web/modules/core.js";
 import { localDayKey } from "./date-utils";
 import { workStateLabel, type PowerFile } from "./power";
@@ -57,22 +57,25 @@ function body(data: VehicleResponse): Row[] {
   const split = (lid: boolean) => doors?.filter(name => lids.has(name) === lid) ?? [];
   const known = (keys: string[], block: Block) => keys.filter(key => read(block, key) !== null).length;
   const parked = isParked(data);
-  const row = (label: string, open: string[], reported: number, closed: string): Row[] =>
-    !reported ? [] : [{ label, value: open.length ? open.join(t`、`) + (parked ? t`没关` : t`开着‖门`) : closed, warn: open.length > 0 && parked }];
-  const position = (key: string) => { const value = read(status.window_status, key); return value !== null && value > 0 && value <= 100 ? ` ${Math.round(value)}%` : ""; };
+  const row = (label: string, open: string[], keys: string[]): Row[] => {
+    const reported = known(keys, status.door_status);
+    const closed = reported === keys.length ? t`都关着` : t`已上报的都关着`;
+    return !reported ? [] : [{ label, value: open.length ? open.join(t`、`) + (parked ? t`没关` : t`开着‖门`) : closed, warn: open.length > 0 && parked }];
+  };
+  const position = (key: string) => { const value = windowOpen(status.window_status, key); return value ? ` ${Math.round(value)}%` : ""; };
   const windowKeys: Record<string, string> = { [t`左前窗`]: "win_front_left_posn", [t`右前窗`]: "win_front_right_posn", [t`左后窗`]: "win_rear_left_posn", [t`右后窗`]: "win_rear_right_posn", [t`天窗`]: "sun_roof_posn" };
   const sides = ["front_left", "front_right", "rear_left", "rear_right"].map(side => `door_ajar_${side}_status`);
-  const glass = known(["win_front_left_posn", "win_front_right_posn", "win_rear_left_posn", "win_rear_right_posn"], status.window_status);
-  const roof = read(status.window_status, "sun_roof_posn");
+  const glass = ["win_front_left_posn", "win_front_right_posn", "win_rear_left_posn", "win_rear_right_posn"].map(key => windowOpen(status.window_status, key));
+  const roof = windowOpen(status.window_status, "sun_roof_posn");
   const port = read(status.door_status, "second_charge_port_ajar_status");
   const mirrors = ["mirr_frnt_le_sts", "mirr_frnt_ri_sts"].map(key => read(status.window_status, key));
   const [left, right] = mirrors.map(value => value === null ? null : mirrorLabel(value));
   return [
-    ...row(t`车门`, split(false), known(sides, status.door_status), t`都关着`),
-    ...(!glass && roof === null ? [] : [windows?.length
+    ...row(t`车门`, split(false), sides),
+    ...(!windows ? [] : [windows.length
       ? { label: t`车窗`, value: windows.map(name => name + position(windowKeys[name])).join(t`、`), warn: parked }
-      : { label: t`车窗`, value: glass && roof !== null ? t`车窗和天窗都关着` : t`都关着` }]),
-    ...row(t`前舱盖和尾门`, split(true), known(["engine_hood_ajar_status", "tailgate_ajar_status"], status.door_status), t`都关着`),
+      : { label: t`车窗`, value: glass.includes(null) ? t`已上报的都关着` : roof === null ? t`都关着` : t`车窗和天窗都关着` }]),
+    ...row(t`前舱盖和尾门`, split(true), ["engine_hood_ajar_status", "tailgate_ajar_status"]),
     // 插着枪时充电口本来就开着，所以只说明
     ...(port === null || port === 1 ? [] : [{ label: t`充电口`, value: t`开着‖充电口` }]),
     ...(left === null && right === null ? [] : [{ label: t`后视镜`, value: left === right || right === null ? left! : left === null ? right : t`左 ${left} · 右 ${right}` }]),

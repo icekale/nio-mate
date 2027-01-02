@@ -2713,6 +2713,7 @@ window.nioWords = {
   "开着": "On",
   "车门都关着": "Doors closed",
   "车窗都关着": "Windows closed",
+  "已上报的都关着": "Closed, as far as reported",
   "偏低": "low",
   "偏高": "high",
   "{0}胎温 {1} 偏高": "{0} is hot at {1}",

@@ -10,6 +10,8 @@ export interface Fact { label: string; value: string; warn: boolean }
 export interface TyreReading { label: string; press: number | null; temp: number | null; low: boolean; high: boolean; hot: boolean; warn: boolean }
 
 export function openings(data: Data): Openings;
+/** 开了多少（0–100），没有上报或车不知道时为 null */
+export function windowOpen(block: Record<string, unknown> | null | undefined, key: string): number | null;
 export function carWarnings(data: Data): string[] | null;
 export function chargeStateLabel(state: number): string;
 export function vehicleStateLabel(state: number, charge?: number | null, fota?: number | null): string;

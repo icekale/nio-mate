@@ -40,7 +40,37 @@ test("车没有上报的写“—”，不当作正常；整张都没有的卡�
   const bare = only({ soc_status: { soc: 62 } });
   assert.deepEqual(facts(bare), ["车锁 —", "门窗 —", "胎压 —", "车内 / 车外 —", "报警 —", "总里程 —"]);
   assert.deepEqual(detailGroups({ data: bare }).map(group => group.id), ["battery", "cabin"]);
-  assert.equal(facts(only({ door_status: { door_ajar_front_left_status: 1 } }))[1], "门窗 车门都关着");
+  const { vehicle_lock_status: _, ...doors } = PARKED.door_status;
+  assert.equal(facts(only({ door_status: doors }))[1], "门窗 车门都关着");
+  assert.equal(facts(only({ window_status: PARKED.window_status }))[1], "门窗 车窗都关着");
+});
+
+test("只上报了一部分门窗时不写全部关闭", () => {
+  const without = (block: string, key: string) => { const data = car(); delete (data.data.status as unknown as Blocks)[block][key]; return data; };
+  const some = "已上报的都关着";
+  assert.equal(facts(only({ door_status: { door_ajar_front_left_status: 1 }, window_status: { win_front_left_posn: 0 } }))[1], "门窗 " + some);
+  assert.equal(facts(only({ door_status: { door_ajar_front_left_status: 1 } }))[1], "门窗 " + some);
+  assert.equal(facts(without("door_status", "door_ajar_rear_right_status"))[1], "门窗 " + some);
+  assert.equal(facts(without("door_status", "tailgate_ajar_status"))[1], "门窗 " + some);
+  // 大于 100 是车不知道，和没有上报一样
+  const unread = car({ window_status: { win_rear_right_posn: 101 } });
+  assert.equal(facts(unread)[1], "门窗 " + some);
+  assert.deepEqual(rows("body", { data: unread })?.slice(0, 3), ["车门 都关着", "车窗 " + some, "前舱盖和尾门 都关着"]);
+  assert.equal(rows("body", { data: without("door_status", "door_ajar_rear_right_status") })?.[0], "车门 " + some);
+  assert.equal(rows("body", { data: without("door_status", "tailgate_ajar_status") })?.[2], "前舱盖和尾门 " + some);
+  const blind = { win_front_left_posn: 101, win_front_right_posn: 101, win_rear_left_posn: 101, win_rear_right_posn: 101, sun_roof_posn: 101 };
+  assert.equal(facts(car({ window_status: blind }))[1], "门窗 车门都关着");
+  assert.deepEqual(rows("body", { data: car({ window_status: blind }) })?.slice(0, 2), ["车门 都关着", "前舱盖和尾门 都关着"]);
+  // 没关的照样写出来
+  assert.equal(facts(car({ window_status: { win_rear_right_posn: 101, win_front_left_posn: 30 } }))[1], "门窗 左前窗没关 !");
+});
+
+test("天窗没有读数时只说车窗，不影响全部关闭", () => {
+  for (const sun_roof_posn of [101, undefined]) {
+    const data = car({ window_status: { sun_roof_posn } });
+    assert.equal(facts(data)[1], "门窗 全部关闭");
+    assert.equal(rows("body", { data })?.[1], "车窗 都关着");
+  }
 });
 
 test("车在做什么只写一遍，行驶和换电时不写未充电", () => {
