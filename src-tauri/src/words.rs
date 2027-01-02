@@ -17,6 +17,22 @@ pub fn in_english() -> bool {
 pub fn say(text: &str) -> String {
     match in_english() {
         true => nio_core::words::english(text),
-        false => text.to_string(),
+        false => without_note(text).to_string(),
+    }
+}
+
+/// `显示‖菜单`: the note tells two meanings of a word apart for the translation and is never shown.
+fn without_note(text: &str) -> &str {
+    text.split_once('‖').map_or(text, |(shown, _)| shown)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn notes_for_the_translation_are_not_shown() {
+        assert_eq!(without_note("显示‖菜单"), "显示");
+        assert_eq!(without_note("退出 NIO Mate"), "退出 NIO Mate");
     }
 }

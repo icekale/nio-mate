@@ -3,9 +3,10 @@
 //! belong to this app instead of WidgetKit, because macOS 27 registered an ad-hoc signed widget
 //! extension but never loaded it, and this app has no Apple signature.
 //!
-//! `<data_dir>/widget.json` and `radio-widget.json` keep whether it is on, where the user put it
-//! and which car it shows. The pages (`src/DesktopWidget.tsx`, `src/RadioWidget.tsx`) cannot keep
-//! that themselves: their storage belongs to the port, which changes when 17659 is taken.
+//! `<data_dir>/widget.json` and `radio-widget.json` keep whether it is on, where the user put it,
+//! which car it shows and how large. The pages (`src/DesktopWidget.tsx`, `src/RadioWidget.tsx`)
+//! cannot keep that themselves: their storage belongs to the port, which changes when 17659 is
+//! taken.
 
 use std::path::PathBuf;
 use std::sync::Mutex;
@@ -45,6 +46,8 @@ struct Saved {
     corner: Option<Corner>,
     /// `current`, `all` or the id of a car; for the radio `player` without the list of programmes.
     shows: Option<String>,
+    /// One car in the medium size instead of the small one. All cars always take the medium size.
+    medium: bool,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq)]
@@ -170,22 +173,18 @@ pub fn setup(app: &AppHandle) {
     }
 }
 
-fn save_shows(state: &AppState, kind: Kind, id: &str) {
-    let shows = Some(id.to_string());
-    save(
-        state,
-        kind,
-        Saved {
-            shows,
-            ..load(state, kind)
-        },
-    );
+fn change(state: &AppState, kind: Kind, edit: impl FnOnce(&mut Saved)) -> Saved {
+    let mut saved = load(state, kind);
+    edit(&mut saved);
+    save(state, kind, saved.clone());
+    saved
 }
 
-fn show(app: &AppHandle, kind: Kind, id: &str) {
+/// Keeps another choice of what the widget shows, or how large, and tells its page.
+fn show(app: &AppHandle, kind: Kind, edit: impl FnOnce(&mut Saved)) {
     let state = state(app);
-    save_shows(&state, kind, id);
-    let script = format!("window.nioWidgetShow({})", json!(id));
+    let Saved { shows, medium, .. } = change(&state, kind, edit);
+    let script = format!("window.nioWidgetShow({}, {medium})", json!(shows));
     kind.controller(&state).eval(&script);
 }
 
@@ -228,8 +227,9 @@ fn apply(app: &AppHandle, kind: Kind, on: bool) {
 fn create(app: &AppHandle, kind: Kind, state: &AppState) -> Result<WebviewWindow, String> {
     let label = kind.label();
     let port = state.port();
-    let shows = json!(load(state, kind).shows);
-    let mut start = format!("window.nioWidgetShows = {shows};");
+    let Saved { shows, medium, .. } = load(state, kind);
+    let shows = json!(shows);
+    let mut start = format!("window.nioWidgetShows = {shows}; window.nioWidgetMedium = {medium};");
     if kind == Kind::Radio {
         // Kept until the page takes over.
         let now = state.radio.lock().unwrap();
@@ -409,13 +409,15 @@ struct Choice {
     id: String,
     label: String,
     checked: bool,
+    #[serde(default)]
+    disabled: bool,
 }
 
 fn popup(
     app: &AppHandle,
     kind: Kind,
     window: &WebviewWindow,
-    choices: Vec<Choice>,
+    (shows, sizes): (Vec<Choice>, Vec<Choice>),
 ) -> tauri::Result<()> {
     let mut menu = MenuBuilder::new(app);
     if kind == Kind::Radio {
@@ -423,17 +425,20 @@ fn popup(
             .text("radio-widget:open", crate::words::say("打开完整版‖播放器"))
             .separator();
     }
-    for choice in &choices {
-        let item = CheckMenuItemBuilder::with_id(
-            format!("{}:show:{}", kind.label(), choice.id),
-            &choice.label,
-        )
-        .checked(choice.checked)
-        .build(app)?;
-        menu = menu.item(&item);
-    }
-    if !choices.is_empty() {
-        menu = menu.separator();
+    for (command, choices) in [("show", shows), ("size", sizes)] {
+        for choice in &choices {
+            let item = CheckMenuItemBuilder::with_id(
+                format!("{}:{command}:{}", kind.label(), choice.id),
+                &choice.label,
+            )
+            .checked(choice.checked)
+            .enabled(!choice.disabled)
+            .build(app)?;
+            menu = menu.item(&item);
+        }
+        if !choices.is_empty() {
+            menu = menu.separator();
+        }
     }
     menu.text(
         format!("{}:off", kind.label()),
@@ -458,7 +463,7 @@ pub fn invoke(
             .and_then(|(width, height)| place(app, kind, Some(NSSize::new(width, height)))),
         "widget-drag" => drag(app, kind, window),
         "widget-show" => serde_json::from_value::<String>(payload)
-            .map(|id| show(app, kind, &id))
+            .map(|id| show(app, kind, |saved| saved.shows = Some(id)))
             .map_err(|e| e.to_string()),
         "widget-menu" => serde_json::from_value(payload)
             .map_err(|e| e.to_string())
@@ -476,7 +481,9 @@ pub fn handle_menu(app: &AppHandle, kind: Kind, command: &str) {
         "open" => crate::commands::open_radio(),
         _ => {
             if let Some(id) = command.strip_prefix("show:") {
-                show(app, kind, id);
+                show(app, kind, |saved| saved.shows = Some(id.into()));
+            } else if let Some(size) = command.strip_prefix("size:") {
+                show(app, kind, |saved| saved.medium = size == "medium");
             }
         }
     }
@@ -491,7 +498,7 @@ mod tests {
     }
 
     #[test]
-    fn the_chosen_car_is_kept_next_to_the_place_and_the_switch() {
+    fn the_chosen_car_and_size_are_kept_next_to_the_place_and_the_switch() {
         let dir = std::env::temp_dir().join(format!("nio-widget-{}", nio_auth::random_uuid()));
         std::fs::create_dir_all(&dir).unwrap();
         // Written before the choice was kept here.
@@ -501,11 +508,14 @@ mod tests {
         )
         .unwrap();
         let state = AppState::new(0, dir.clone(), dir.clone());
-        save_shows(&state, Kind::Cars, "all");
+        assert!(!load(&state, Kind::Cars).medium);
+        change(&state, Kind::Cars, |saved| saved.shows = Some("all".into()));
+        change(&state, Kind::Cars, |saved| saved.medium = true);
         let expected = Saved {
             on: true,
             corner: Some((20.0, 900.0)),
             shows: Some("all".into()),
+            medium: true,
         };
         assert_eq!(load(&state, Kind::Cars), expected);
         // The radio has its own switch and place.
