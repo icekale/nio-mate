@@ -18,7 +18,7 @@ import { ServerConnection } from "./components/ServerConnection";
 import { useLoaded } from "./components/SimpleCharts";
 import type { SettingsPart } from "./lib/settings-page";
 import { refreshActions, refreshTarget, Workspace } from "./Workspace";
-import { carFacts, parkedAt, stateLine } from "../apps/web/car-status.js";
+import { carFacts, freeSwaps, parkedAt, stateLine } from "../apps/web/car-status.js";
 import { socText } from "../apps/web/modules/core.js";
 import { rangeView, shownCompanions, switchRange } from "../apps/web/garage.js";
 import { keepLevel, lookBack, may, reaches } from "../apps/web/access.js";
@@ -88,6 +88,7 @@ function VehicleOverview({ car, data, account, revision, open, onOpen, onScrolle
   // 不再读取的车读数是旧的，不再据此提醒
   const low = !car?.paused && vehicleIssues(data).includes(t`电量偏低`);
   const place = may("all") ? parkedAt(data, recent?.dispatch?.cars.find(({ id }) => id === car?.id)) : null;
+  const swaps = freeSwaps(recent?.perk, car?.paused);
   const range = rangeView({ range: battery?.remaining_range ?? null, actualRange: battery?.remaining_actual_range ?? null });
   return <div className="overview">
     <section className="vehicle-scene">
@@ -111,6 +112,8 @@ function VehicleOverview({ car, data, account, revision, open, onOpen, onScrolle
     </section>
     {status && <dl className="vehicle-facts">{carFacts(data, car?.paused).map(({ label, value, warn }) =>
       <div key={label} className={warn ? "warn" : undefined}><dt>{label}</dt><dd>{value}</dd></div>)}</dl>}
+    {status && swaps && <button className={"free-swaps" + (swaps.warn ? " warn" : "")} onClick={() => navigate("swaps")}>
+      <span>{swaps.label}</span><strong>{swaps.value}</strong><SymbolIcon name="next" /></button>}
     {account.loggedIn && may("all") && <ImportCard key={account.vehicleId} />}
     <RecentRows cars={account.cars} data={recent} navigate={navigate} />
     {status && <section ref={more} className="more-status">

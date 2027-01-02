@@ -90,6 +90,14 @@ html:has(#car-sheet[open]) { overflow: hidden; }
 #dashboard #facts dd { margin-top: 2px; text-align: left; font-weight: 600; overflow-wrap: anywhere; }
 #facts .warn { background: var(--warn-soft); }
 #facts .warn dd { color: var(--warn-ink); }
+/* 免费换电还剩几次，点开是换电档案；快到期时也是黄色 */
+#free-swaps { display: flex; align-items: center; gap: 4px 14px; margin-top: var(--gap-s); padding: 12px 18px; border: 1px solid var(--divider); border-radius: var(--radius-card); background: var(--surface); color: inherit; font-size: .9375rem; line-height: 1.5; text-decoration: none; }
+#free-swaps span { flex: none; color: var(--secondary); font-size: var(--label-size); }
+#free-swaps strong { min-width: 0; font-weight: 600; }
+#free-swaps::after { content: ''; flex: none; width: 7px; height: 7px; margin: 0 3px 0 auto; border: solid var(--secondary); border-width: 1.5px 1.5px 0 0; transform: rotate(45deg); }
+#free-swaps.warn { border-color: transparent; background: var(--warn-soft); }
+#free-swaps.warn :is(span, strong) { color: var(--warn-ink); }
+#free-swaps:focus-visible { outline: 2px solid var(--focus); outline-offset: 2px; }
 .instruments { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); padding: var(--gap-xl) var(--gap-s) var(--gap-2xl); gap: var(--gap-2xl) 6%; }
 #dashboard h2 { display: flex; align-items: center; gap: 8px; margin: 0; font-weight: 600; font-size: 1.125rem; }
 #dashboard h2 svg { color: var(--brand-ink); }
@@ -167,6 +175,7 @@ body:has(#dashboard:not([hidden]) #all-status-toggle[aria-expanded=true]) > .sit
   #parked-at { min-height: 32px; font-size: var(--caption-size); }
   #dashboard #facts { grid-template-columns: 1.16fr 1fr; margin-top: var(--gap-l); }
   #dashboard #facts div { padding: 11px 14px 12px; }
+  #free-swaps { padding: 11px 14px; }
   #dashboard #facts div:nth-child(odd) { border-left: 0; }
   #dashboard #facts div:nth-child(4) { border-left: 1px solid var(--divider); }
   #dashboard #facts div:nth-child(n + 3) { border-top: 1px solid var(--divider); }
@@ -184,7 +193,7 @@ body:has(#dashboard:not([hidden]) #all-status-toggle[aria-expanded=true]) > .sit
   @keyframes sheet-up { from { transform: translateY(100%); } }
   @keyframes veil-in { from { opacity: 0; } }
   #pull:not(.pulling) { transition: transform 200ms var(--press-ease), visibility 200ms; }
-  :is(.stage, #facts, .instruments, #all-status, #workspace) { transition: opacity 150ms ease-out; }
+  :is(.stage, #facts, #free-swaps, .instruments, #all-status, #workspace) { transition: opacity 150ms ease-out; }
 }
 
 .sections { display: flex; align-items: center; gap: 2px; overflow-x: auto; scrollbar-width: none; }
@@ -203,7 +212,7 @@ body:has(#dashboard:not([hidden]) #all-status-toggle[aria-expanded=true]) > .sit
 /* 登录时不显示；各个功能页的页脚在页面自己的最下面 */
 :is(#dashboard[hidden], #dashboard.in-section) ~ .site-footer { display: none; }
 .in-section .showroom { background: var(--horizon); border-bottom: 1px solid var(--divider); }
-#dashboard.in-section :is(.stage,.toolbar,#facts,#instruments,#all-status), .in-section.full :is(.showroom, #stock-alert) { display: none; }
+#free-swaps[hidden], #dashboard.in-section :is(.stage,.toolbar,#facts,#free-swaps,#instruments,#all-status), .in-section.full :is(.showroom, #stock-alert) { display: none; }
 #dashboard #stock-alert { background: var(--soft-accent); color: var(--brand-ink); margin: 12px auto; border-radius: var(--corner); }
 #owner-notice, #update-notice, #app-notice, .data-notice { display: block; margin: 12px auto; padding: 12px 16px; border-radius: var(--corner); background: var(--soft-accent); color: var(--brand-ink); font-size: var(--caption-size); text-decoration: none; }
 .data-notice { background: color-mix(in srgb, var(--error) 9%, var(--surface)); color: var(--error); }
@@ -214,7 +223,7 @@ body:has(#dashboard:not([hidden]) #all-status-toggle[aria-expanded=true]) > .sit
 #workspace iframe { position: absolute; inset: 0; width: 100%; height: 100%; border: 0; }
 /* 后台载入中的页面，载入好才替换 */
 #workspace iframe:not(:first-child) { visibility: hidden; }
-.switching :is(.stage, #facts, .instruments, #all-status, #workspace) { opacity: .45; }
+.switching :is(.stage, #facts, #free-swaps, .instruments, #all-status, #workspace) { opacity: .45; }
 @media (max-width: 760px) {
   #groups { order: 1; flex: 1 0 100%; justify-content: space-between; gap: 0; }
   /* 点按范围 44px，底色只画 36px，两排不会贴在一起 */
@@ -229,7 +238,7 @@ body:has(#dashboard:not([hidden]) #all-status-toggle[aria-expanded=true]) > .sit
   #tabs[data-group=settings] a[aria-current]::after { inset-inline: 4px; }
 }
 @media (hover: hover) and (pointer: fine) {
-  #dashboard button:not(.primary):enabled:hover, #open-account:hover, #dashboard h2 a:hover { color: var(--focus); }
+  #dashboard button:not(.primary):enabled:hover, #open-account:hover, #dashboard h2 a:hover, #free-swaps:hover strong { color: var(--focus); }
   #parked-at:hover { text-decoration: underline; text-underline-offset: 3px; }
   #range-switch:enabled:hover .caption { color: var(--text); }
   .sections a:not([aria-current]):hover, #dashboard #vehicles button[aria-pressed=false]:enabled:hover { color: var(--text); background: rgb(5 11 39 / 5%); }

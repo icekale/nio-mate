@@ -1,4 +1,5 @@
 import type { CarStanding } from "./dispatch.js";
+import type { PerkUse } from "../../src/lib/swap-archive";
 import type { VehicleResponse } from "../../src/lib/vehicle";
 
 type Data = VehicleResponse | null | undefined;
@@ -21,3 +22,4 @@ export function carFacts(data: Data, old?: boolean): Fact[];
 export function isValidGps(lat: number | null | undefined, lng: number | null | undefined): boolean;
 export function mapsUrl(lat: number, lng: number): string;
 export function parkedAt(data: Data, standing: CarStanding | null | undefined, now?: number): { text: string; href: string } | null;
+export function freeSwaps(perk: PerkUse | null | undefined, old?: boolean, now?: number): Fact | null;
