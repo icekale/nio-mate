@@ -257,6 +257,8 @@ fn legs_by_stops(route: &TripRoute, time: (i64, i64), km: f64, kwh: f64) -> Vec<
 /// was, and `legs` with it, empty for nearly all.
 const UNSPLIT: &str = "json_type(reading) = 'object' AND json_type(reading, '$.legsFrom') IS NULL
     AND json_type(route) = 'object'";
+/// What nearly every trip says once it was looked at. Finding it spares SQLite the whole reading.
+const WHOLE: &str = r#"instr(reading, '"legs":[]') > 0"#;
 /// What `legsFrom` says: the trips NIO names, or the stops on the way.
 const FROM_ORIGINALS: &str = "originals";
 const FROM_STOPS: &str = "stops";
@@ -360,12 +362,13 @@ impl Store {
             "SELECT trip_id, start_at FROM (
                SELECT profile, vehicle_id, trip_id, start_at, end_at, distance_km FROM trip_energy
                WHERE profile = ?1 AND vehicle_id = ?2
-                 AND COALESCE(json_array_length(reading, '$.legs'), 0) = 0
+                 AND ({WHOLE} OR COALESCE(json_array_length(reading, '$.legs'), 0) = 0)
                UNION ALL
                SELECT profile, vehicle_id, trip_id, leg.value ->> 'startAt',
                       leg.value ->> 'endAt', leg.value ->> 'km'
-               FROM trip_energy, json_each(reading, '$.legs') AS leg
-               WHERE profile = ?1 AND vehicle_id = ?2
+               FROM (SELECT * FROM trip_energy
+                     WHERE profile = ?1 AND vehicle_id = ?2 AND NOT {WHOLE}),
+                    json_each(reading, '$.legs') AS leg
              ) AS trip WHERE {EARLIER}"
         ))?;
         let rows = stmt.query_map(params![profile, vehicle_id, nio_core::DAY_MS], |row| {

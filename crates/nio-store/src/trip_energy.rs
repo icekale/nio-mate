@@ -871,7 +871,7 @@ impl Store {
         let mut stmt = self.conn.prepare(
             "SELECT trip_id, start_at, end_at, distance_km, reading, route, outside_temp,
                     reading -> '$.legs', reading ->> '$.legsFrom'
-             FROM trip_energy WHERE profile = ?1 AND vehicle_id = ?2 ORDER BY start_at DESC",
+             FROM trip_energy WHERE profile = ?1 AND vehicle_id = ?2",
         )?;
         let mut rows = stmt.query(params![profile, vehicle_id])?;
         let mut drives = Vec::new();
@@ -885,6 +885,8 @@ impl Store {
             drive.keep_legs(&legs.unwrap_or_default(), row.get(8)?, starts);
             drives.push(drive);
         }
+        // SQLite would sort the whole routes, through a file.
+        drives.sort_by_key(|drive| std::cmp::Reverse(drive.start_at));
         Ok(drives)
     }
 

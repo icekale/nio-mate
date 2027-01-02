@@ -590,7 +590,15 @@ impl Store {
                 software_version: row.get(12)?,
             })
         })?;
-        let mut positions = Vec::new();
+        // A list that grows step by step leaves pieces of every size behind, which adds up to many
+        // megabytes after a while.
+        let count: i64 = self.conn.query_row(
+            "SELECT COUNT(*) FROM positions
+             WHERE profile = ?1 AND vehicle_id = ?2 AND sampled_at >= ?3",
+            params![profile, vehicle_id, since],
+            |row| row.get(0),
+        )?;
+        let mut positions = Vec::with_capacity(count as usize);
         for row in rows {
             positions.push(row?);
         }
@@ -726,5 +734,27 @@ impl Store {
             })
         })?;
         Ok(rows.collect::<rusqlite::Result<Vec<_>>>()?)
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    /// A list that had to grow has room left over.
+    #[test]
+    fn a_long_list_of_readings_asks_for_its_memory_once() {
+        let dir = std::env::temp_dir().join(format!("nio-readings-{}", std::process::id()));
+        let store = Store::open_data_dir(&dir).unwrap();
+        let add = "WITH RECURSIVE n(i) AS (SELECT 1 UNION ALL SELECT i + 1 FROM n WHERE i < 1000)
+                   INSERT INTO positions (profile, vehicle_id, sampled_at, soc)
+                   SELECT 'p', 'v', i, 50 FROM n";
+        store.conn.execute(add, []).unwrap();
+        for (since, count) in [(i64::MIN, 1000), (301, 700)] {
+            let readings = store.read_positions_since("p", "v", since).unwrap();
+            assert_eq!((readings.len(), readings.capacity()), (count, count));
+            assert_eq!(readings[0].ts, since.max(1));
+        }
+        fs::remove_dir_all(dir).unwrap();
     }
 }
