@@ -118,7 +118,7 @@ On macOS, configuration and data are stored in `~/Library/Application Support/lo
 
 ### Automatic backup
 
-Set a backup password under **Settings → Sync & settings → Backup & export**, then choose where to store the backups. You can use both at the same time:
+Set a backup password under **Settings → Sync & settings → Backup & export**, then choose where to store the backups. You can use several at the same time:
 
 - **Folder**: another disk in the NAS, or for the Mac an external drive or a mounted NAS folder. With the Docker version, first mount the folder into the container with write access, then enter `/backup` on the page:
 
@@ -129,6 +129,17 @@ Set a backup password under **Settings → Sync & settings → Backup & export**
   ```
 
 - **WebDAV**: Jianguoyun, Synology, Alist and others. For Jianguoyun, enter the address `https://dav.jianguoyun.com/dav/nio-mate` and an app password created in Jianguoyun's account settings under security options, third-party app management (账户信息 → 安全选项 → 第三方应用管理). With an `http://` address, the WebDAV account and password are not encrypted on the network, so this is only suitable for your network at home.
+- **S3 object storage**: Alibaba Cloud OSS, Tencent Cloud COS, Cloudflare R2, MinIO and other services compatible with S3. First create a private bucket, ideally just for backups, and an access key that can only list, read, write and delete files in it. Enter the address of the bucket itself:
+
+  | Service | Address |
+  | --- | --- |
+  | Alibaba Cloud OSS | `https://bucket.oss-cn-hangzhou.aliyuncs.com` |
+  | Tencent Cloud COS | `https://bucket-APPID.cos.ap-guangzhou.myqcloud.com` |
+  | Cloudflare R2 | `https://account-id.r2.cloudflarestorage.com/bucket` |
+  | AWS S3 | `https://bucket.s3.us-west-2.amazonaws.com` |
+  | MinIO and others you host | `http://192.168.1.2:9000/bucket` |
+
+  The region can usually stay empty, because it is read from the address. With a domain of your own, enter the region of the bucket, such as `cn-hangzhou`. Accounts that started using Alibaba Cloud OSS after March 20, 2025 can't use the default public address above for buckets in mainland China and have to bind their own domain to the bucket first. Backups are stored at the top level of the bucket.
 
 A backup runs every day at 4 am (Beijing time). If the machine was off, it is made up after the next start. After a failure it is tried again every hour, and you are notified after a full day without success. The latest 30 backups are kept in each place. Only backups made by this device are cleaned up, and other files in the folder are not touched.
 

@@ -118,7 +118,7 @@ macOS 默认将配置和数据保存在 `~/Library/Application Support/local.nio
 
 ### 自动备份
 
-在 **设置 → 同步与设置 → 备份与导出** 设置备份密码，再选择存放位置，可以同时用两种：
+在 **设置 → 同步与设置 → 备份与导出** 设置备份密码，再选择存放位置，可以同时用几种：
 
 - **目录**：NAS 上另一块硬盘，或 Mac 上的移动硬盘、已连接的 NAS 目录。Docker 版要先把目录挂载进容器并允许写入，然后在页面填 `/backup`：
 
@@ -129,6 +129,17 @@ macOS 默认将配置和数据保存在 `~/Library/Application Support/local.nio
   ```
 
 - **WebDAV**：坚果云、群晖、Alist 等。坚果云的地址填 `https://dav.jianguoyun.com/dav/nio-mate`，密码要用「账户信息 → 安全选项 → 第三方应用管理」里生成的应用密码。地址用 `http://` 时，WebDAV 的账号和密码在网络上没有加密，只适合在家里的局域网用。
+- **S3 对象存储**：阿里云 OSS、腾讯云 COS、Cloudflare R2、MinIO 等兼容 S3 的服务。先建好一个私有的存储桶，最好专门放备份，再建一个只能列出、读写和删除这个桶里文件的 AccessKey。地址填存储桶自己的地址：
+
+  | 服务 | 地址 |
+  | --- | --- |
+  | 阿里云 OSS | `https://桶名.oss-cn-hangzhou.aliyuncs.com` |
+  | 腾讯云 COS | `https://桶名-APPID.cos.ap-guangzhou.myqcloud.com` |
+  | Cloudflare R2 | `https://账户ID.r2.cloudflarestorage.com/桶名` |
+  | AWS S3 | `https://桶名.s3.us-west-2.amazonaws.com` |
+  | MinIO 等自己搭的 | `http://192.168.1.2:9000/桶名` |
+
+  区域一般留空，会从地址里认出来；用自己的域名时，填存储桶所在的区域，例如 `cn-hangzhou`。2025 年 3 月 20 日以后开通阿里云 OSS 的账号，中国内地的桶不能用上面的默认公网地址，要先给桶绑定自己的域名。备份放在桶的最外层。
 
 每天凌晨 4 点（北京时间）备份一次，关机错过的开机后补上，失败后每小时重试，连续一天不成功会提醒。每个位置保留最近 30 份，只清理这台设备自己的备份，不动文件夹里的其他文件。
 

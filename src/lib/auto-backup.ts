@@ -3,7 +3,7 @@ import { fmtTime } from "./vehicle";
 import { formatFileSize } from "./storage-files";
 import { reach } from "./local-api";
 
-export type PlaceKind = "folder" | "webdav";
+export type PlaceKind = "folder" | "webdav" | "s3";
 export interface BackupTarget {
   on: boolean;
   /** 上次成功的时间，0 是还没有成功过 */
@@ -12,6 +12,7 @@ export interface BackupTarget {
   error: string;
   path?: string;
   url?: string;
+  region?: string;
   user?: string;
 }
 export interface AutoBackup {
@@ -19,6 +20,8 @@ export interface AutoBackup {
   hasPassword: boolean;
   folder: BackupTarget;
   webdav: BackupTarget;
+  /** 连着的服务器版本较旧时没有 */
+  s3?: BackupTarget;
   running: "backup" | "restore" | null;
   restoreError: string;
   restored: { at: number; from: number } | null;
@@ -31,9 +34,9 @@ export interface BackupFile {
   /** 这台设备自己备份的 */
   own: boolean;
 }
-export interface PlaceDraft { kind: PlaceKind; path: string; url: string; user: string; password: string }
+export interface PlaceDraft { kind: PlaceKind; path: string; url: string; region: string; user: string; password: string }
 
-export const PLACES: Record<PlaceKind, string> = { folder: t`目录`, webdav: "WebDAV" };
+export const PLACES: Record<PlaceKind, string> = { folder: t`目录`, webdav: "WebDAV", s3: "S3" };
 
 async function ask<T>(input?: object): Promise<T> {
   const res = await reach("/api/auto-backup", input && { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(input) });
@@ -52,7 +55,7 @@ export const restoreFrom = (place: PlaceDraft, name: string, backupPassword: str
   ask<AutoBackup>({ action: "restore", ...place, name, backupPassword });
 
 export const draftOf = (kind: PlaceKind, saved?: BackupTarget): PlaceDraft =>
-  ({ kind, path: saved?.path ?? "", url: saved?.url ?? "", user: saved?.user ?? "", password: "" });
+  ({ kind, path: saved?.path ?? "", url: saved?.url ?? "", region: saved?.region ?? "", user: saved?.user ?? "", password: "" });
 
 /** 一个存放位置现在怎么样 */
 export function targetState(target: BackupTarget, running: AutoBackup["running"]): { text: string; bad: boolean } {

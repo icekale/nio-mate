@@ -141,7 +141,7 @@ Electron `userData` 以 `app.getPath("userData")` 为准，打包后通常为 `~
 | `config.env`（桌面）、`settings.env`（Docker） | `NIO_ENV_FILE`，没有时是 `<NIO_DATA_DIR>/settings.env` | 全局 | `KEY=value` 文本，支持单 / 双引号与转义 | 整体原子重写，其他行原样保留；`/api/config` 对敏感值返回遮罩；`settings.env` 第一次启动时从第一个账号的 `config.env` 复制，见 [ADR 0043](../adr/0043-unbind-accounts.md) |
 | `notices.json` | Docker 版的 `<NIO_DATA_DIR>/data/notices.json` | 全局 | 与 `desktop-notifications.json` 相同，最近 50 条提醒；`cars` 和 `level` 写明关于哪些车、访客要哪一级才能看 | 没有桌面壳时写入，供 `/api/notifications` 读取 |
 | `app-update.json` | `<NIO_DATA_DIR>/app-update.json` | 全局 | `{ checkedAt, release, told }`，上次从主页或 GitHub 查到的正式版；`told` 为已经提醒过的版本 | 可以删除，会重新查询；不进备份包 |
-| `auto-backup.json` | `<NIO_DATA_DIR>/auto-backup.json` | 全局 | `{ own, key, folder, webdav, restored }`；`key` 由备份密码算出，用它就能打开备份；`webdav.place` 含 WebDAV 密码 | 权限 0600；不进任何备份；删除后要重新设置 |
+| `auto-backup.json` | `<NIO_DATA_DIR>/auto-backup.json` | 全局 | `{ own, key, folder, webdav, s3, restored }`；`key` 由备份密码算出，用它就能打开备份；`webdav.place` 含 WebDAV 密码，`s3.place` 含 AccessKey Secret | 权限 0600；不进任何备份；删除后要重新设置 |
 | `backup-work/`、`restore/` | `<NIO_DATA_DIR>/` | 全局 | 正在制作的备份；已解开、等下次启动换上的备份，有 `manifest.json` 才算完整 | 用完删除；启动时清理 |
 | `before-restore/` | `<NIO_DATA_DIR>/` | 全局 | 上次恢复之前的数据：`files/` 为数据目录里的文件，另有 `session.key`、`config.env` | 保留到下次恢复；不进任何备份 |
 | `owner.json` | Docker 版的 `<NIO_DATA_DIR>/owner.json` | 全局 | `{ name, salt, password, token, environment }`，`password` 和 `environment`（上次启动时的 `NIO_WEB_PASSWORD`）是 PBKDF2 散列，`token` 是浏览器保存的凭据 | 权限 0600；读不出时谁也不能登录，设置新的 `NIO_WEB_PASSWORD` 重设；不进任何备份，恢复时留在原处 |
