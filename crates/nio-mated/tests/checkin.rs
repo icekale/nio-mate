@@ -1618,6 +1618,158 @@ fn failed_radio_checkin_is_tried_again_the_same_day() {
     });
 }
 
+// ---------------------------------------------------------------- tries of the day
+
+/// Answers what is queued and cannot be reached after that.
+struct Unplugged(MockTransport);
+
+impl Transport for Unplugged {
+    async fn send(&self, request: HttpRequest) -> Result<HttpResponse, String> {
+        let sent = self.0.send(request).await;
+        sent.map_err(|_| {
+            "连不上 gateway-front-external.nio.com，请检查运行 NIO Mate 的设备能否上网".into()
+        })
+    }
+}
+
+fn unplugged(answers: Vec<HttpResponse>) -> Unplugged {
+    Unplugged(MockTransport::new(answers))
+}
+
+const HOUR: i64 = 3600 * 1000;
+
+fn auto_job(root: &Path, now: i64) -> CheckinJob {
+    let settings = [
+        ("NIO_CHECKIN_ACCESS_TOKEN", "tok_checkin_1234567890"),
+        ("NIO_CHECKIN_AUTO", "1"),
+    ];
+    let mut job = env_job(root, &settings, now);
+    job.submit = true;
+    job
+}
+
+#[tokio::test]
+async fn clicks_that_failed_leave_the_automatic_check_in_its_tries() {
+    let _guard = test_lock().lock().await;
+    let root = temp_root("clicks");
+    let mut job = auto_job(&root, nio_mated::checkin::now_ms());
+    let url = "http://127.0.0.1:1/checkin";
+    job.env.insert("NIO_CHECKIN_API_URL".into(), url.into());
+    for _ in 0..5 {
+        let error = run_checkin_force(job.clone(), true).await.unwrap_err();
+        assert!(error.message.starts_with("连不上 127.0.0.1，"));
+    }
+    let now = nio_mated::checkin::now_ms();
+    assert_eq!(
+        next_checkin_slot(&job.account_dir, now, &job.env),
+        checkin_slot_for(now, &job.env),
+        "the check-in of today is still to come"
+    );
+    // The page says what went wrong all the same.
+    let meta = read_json(&job.account_dir.join("last-fetch-checkin.json"));
+    assert_eq!(meta["ok"], false);
+    assert!(meta["error"].as_str().unwrap().contains("127.0.0.1"));
+}
+
+#[tokio::test]
+async fn an_outage_uses_up_no_tries_and_a_refusal_does() {
+    let (day_start, _) =
+        nio_core::day_bounds_from_key("2026-06-01", nio_core::SHANGHAI_OFFSET_MS).unwrap();
+    let root = temp_root("outage");
+    let mut job = auto_job(&root, day_start + 9 * HOUR);
+    let due = |job: &CheckinJob, at| should_run_checkin_now(&job.account_dir, at, &job.env);
+    // Offline from nine until the evening: asked again every half an hour.
+    while job.now < day_start + 20 * HOUR {
+        assert!(due(&job, job.now), "{}", job.now - day_start);
+        run_checkin_job_with(&job, &unplugged(vec![]))
+            .await
+            .unwrap_err();
+        assert!(!due(&job, job.now + HOUR / 2 - 1));
+        job.now += HOUR / 2;
+    }
+    let signed = MockTransport::new(vec![http_body(200, ok_payload(true, 5, json!({})))]);
+    assert!(
+        run_checkin_job_with(&job, &signed)
+            .await
+            .unwrap()
+            .checked_in
+    );
+
+    // NIO refuses: four tries and no more today.
+    let mut job = auto_job(&temp_root("refused"), day_start + 9 * HOUR);
+    let mut tries = 0;
+    while job.now < day_start + 24 * HOUR {
+        if due(&job, job.now) {
+            let refused = MockTransport::new(vec![http_body(500, "{}".into())]);
+            run_checkin_job_with(&job, &refused).await.unwrap_err();
+            tries += 1;
+        }
+        job.now += 5 * 60_000;
+    }
+    assert_eq!(tries, 4);
+}
+
+#[tokio::test]
+async fn a_check_in_lost_on_the_way_is_looked_up_before_it_is_sent_again() {
+    let (day_start, _) =
+        nio_core::day_bounds_from_key("2026-06-01", nio_core::SHANGHAI_OFFSET_MS).unwrap();
+    let root = temp_root("lost");
+    let mut job = auto_job(&root, day_start + 9 * HOUR);
+    let open = || http_body(200, ok_payload(false, 4, json!({})));
+    let sent = |transport: &MockTransport| {
+        let requests = transport.requests.lock().unwrap();
+        requests.iter().filter(|r| r.method == "POST").count()
+    };
+    // Not done yet, and the connection breaks while it is submitted.
+    let broken = unplugged(vec![open()]);
+    run_checkin_job_with(&job, &broken).await.unwrap_err();
+    assert_eq!(sent(&broken.0), 1);
+
+    // A click right after that only looks.
+    job.now += 60_000;
+    let online = MockTransport::new(vec![open()]);
+    run_checkin_job_with(&job, &online).await.unwrap_err();
+    assert_eq!(sent(&online), 0);
+
+    // It had arrived.
+    job.now = day_start + 9 * HOUR + HOUR / 2;
+    assert!(should_run_checkin_now(&job.account_dir, job.now, &job.env));
+    let online = MockTransport::new(vec![http_body(200, ok_payload(true, 5, json!({})))]);
+    assert!(
+        run_checkin_job_with(&job, &online)
+            .await
+            .unwrap()
+            .checked_in
+    );
+    assert_eq!(sent(&online), 0);
+}
+
+#[tokio::test]
+async fn an_outage_uses_up_no_tries_of_the_card_either() {
+    let (day_start, _) =
+        nio_core::day_bounds_from_key("2026-06-01", nio_core::SHANGHAI_OFFSET_MS).unwrap();
+    let root = temp_root("card-outage");
+    let mut job = auto_job(&root, day_start + 9 * HOUR);
+    let (dir, signed) = (
+        &job.account_dir,
+        json!({"checked_in": true, "continuous_days": 3}),
+    );
+    persist_checkin_from_payload(
+        dir,
+        dir,
+        None,
+        &signed,
+        "checkin_api",
+        "2026-06-01",
+        job.now,
+    );
+    while job.now < day_start + 20 * HOUR {
+        assert!(should_run_checkin_now(&job.account_dir, job.now, &job.env));
+        run_card_step_with(&unplugged(vec![]), &job, job.now).await;
+        job.now += HOUR / 2;
+    }
+}
+
 // ---------------------------------------------------------------- card of the day
 
 fn card_data(data: Value) -> HttpResponse {
