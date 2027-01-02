@@ -1,5 +1,5 @@
 use nio_store::swap_payments::SwapPayment;
-use nio_store::swap_perk::{NioPerk, NioPerkAnswer};
+use nio_store::swap_perk::{NioPerk, NioPerkAnswer, SwapPerks};
 use nio_store::Store;
 use serde_json::{json, Value};
 
@@ -128,6 +128,7 @@ fn free_swaps_for_life_are_known_from_what_was_paid() {
     let answer = NioPerkAnswer {
         at: now,
         perk: Some(away),
+        ..Default::default()
     };
     store.save_nio_perk("p", "a", &answer).unwrap();
     let perk = || {
@@ -202,5 +203,91 @@ fn free_swaps_for_life_are_known_from_what_was_paid() {
     let paid = json!({"paid": 50.0, "coveredBy": "加电补贴"});
     assert_eq!(shown[3]["payment"], paid);
     assert_eq!(shown[2], orders[2]);
+    std::fs::remove_dir_all(dir).unwrap();
+}
+
+/// Six swaps a month: the order list does not mark them, only the page of each order names them.
+#[test]
+fn a_swap_paid_with_the_benefit_of_the_month_is_taken_from_its_number() {
+    let dir = std::env::temp_dir().join(format!("nio-monthly-swaps-{}", std::process::id()));
+    std::fs::create_dir_all(&dir).unwrap();
+    let store = Store::open_file(&dir.join("nio-mate.db")).unwrap();
+    let mut away = swap("3", "示例服务区", 12, "70");
+    away["isRight"] = json!(true);
+    let orders = [
+        swap("1", "万达广场", 1, "120"),
+        swap("2", "万达广场", 11, "120"),
+        away,
+    ];
+    let at = |day: i64| (1_760_000_000 + day * DAY) * 1000;
+    store.record_orders_to_db("p", &orders, at(13)).unwrap();
+    store.sync_swap_orders_from_db("p", "a", at(13)).unwrap();
+    let pay = |name: &str| {
+        for number in ["1", "2"] {
+            let payment = SwapPayment {
+                paid: 0.0,
+                covered_by: Some(name.to_string()),
+                benefit: true,
+            };
+            store
+                .save_swap_detail("p", number, Some(payment), Some(60.0), at(13))
+                .unwrap();
+        }
+        store.sync_swap_orders_from_db("p", "a", at(13)).unwrap();
+    };
+    let perk = |name: &str, total: Option<i64>, used: i64| NioPerk {
+        name: name.to_string(),
+        total,
+        used,
+        first: None,
+        last: total.map(|_| "2025-10-25".to_string()),
+    };
+    // Read after the first swap.
+    let list = |perks: Vec<NioPerk>| {
+        let list = SwapPerks {
+            at: at(10),
+            perks,
+            ..Default::default()
+        };
+        store.save_swap_perks("p", "a", &list, at(10)).unwrap();
+    };
+    let shown = |day: i64| {
+        let perk = store.swap_perk("p", "a", at(day)).unwrap();
+        perk.map(|perk| (perk.name, perk.used, perk.left, perk.other))
+    };
+    let (month, year) = (perk("免费换电", Some(6), 1), perk("异地加电", Some(12), 3));
+    for paid_with in ["免费换电权益", "终身免费换电权益(每月6次)"] {
+        pay(paid_with);
+        list(vec![year.clone(), month.clone()]);
+        let expected = ("免费换电".to_string(), 2, Some(4), None);
+        assert_eq!(shown(13), Some(expected), "{paid_with}");
+        // The one away from home pays once those are used up.
+        list(vec![perk("免费换电", Some(6), 5), year.clone()]);
+        let expected = ("异地加电".to_string(), 4, Some(8), None);
+        assert_eq!(shown(13), Some(expected), "{paid_with}");
+    }
+    // The month is over, and nobody has asked about the next one yet.
+    list(vec![month.clone()]);
+    pay("免费换电权益");
+    assert_eq!(shown(40), None);
+    // The list could not be read today. The other page does not know the swaps of a month.
+    list(vec![month]);
+    let answer = NioPerkAnswer {
+        at: at(12),
+        perk: Some(perk("全年异地加电", Some(12), 3)),
+        ..Default::default()
+    };
+    store.save_nio_perk("p", "a", &answer).unwrap();
+    assert_eq!(shown(13).unwrap().0, "免费换电");
+    list(Vec::new());
+    assert_eq!(shown(13).unwrap().0, "全年异地加电");
+    // Another benefit than the one that is listed: as before.
+    list(vec![year.clone()]);
+    let other = Some("免费换电权益".to_string());
+    let expected = ("异地加电".to_string(), 4, Some(8), other);
+    assert_eq!(shown(13), Some(expected));
+    list(vec![year, perk("终身免费换电", None, 0)]);
+    let expected = ("终身免费换电".to_string(), 3, None, None);
+    assert_eq!(shown(13), Some(expected));
     std::fs::remove_dir_all(dir).unwrap();
 }

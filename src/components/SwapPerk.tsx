@@ -1,6 +1,6 @@
 import { locale, t } from "../../apps/web/i18n.js";
 import { say } from "../lib/say";
-import { perkReview, type PerkUse, type Swap } from "../lib/swap-archive";
+import { isAway, perkReview, type PerkUse, type Swap } from "../lib/swap-archive";
 import { shanghaiToday } from "../lib/usage";
 
 const money = (value: number) => `¥${value.toLocaleString(locale, { maximumFractionDigits: 0 })}`;
@@ -21,6 +21,6 @@ export function SwapPerk({ perk, swaps }: { perk: PerkUse; swaps: Swap[] }) {
     </dl>
     {review.early.length > 0 && <p className="stat-note">{t`有 ${review.early.length} 次电还剩一半以上就用了免费次数：${review.early
       .map(swap => t`${shortDay(shanghaiToday(swap.startAt))}剩 ${Math.round(swap.reading!.before.soc)}%，省 ${money(swap.saved!)}`).join(t`；`)}。平均一次能省 ${money(review.saved / review.free)}，次数留到电量低时用更划算。`}</p>}
-    <p className="stat-note">{say`来自蔚来 APP 的「${perk.name}」，每天更新。${perk.count !== null && t`用免费次数充电也会算进去。`}${perk.other && t`你最近还用「${perk.other}」换电，不占这里的次数。`}`}</p>
+    <p className="stat-note">{say`来自蔚来 APP 的「${perk.name}」，每天更新。${perk.count !== null && isAway(perk) && t`用免费次数充电也会算进去。`}${perk.other && t`你最近还用「${perk.other}」换电，不占这里的次数。`}`}</p>
   </section>;
 }

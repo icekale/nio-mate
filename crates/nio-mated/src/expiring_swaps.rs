@@ -1,116 +1,48 @@
 //! Tells the owner once when free swaps are left and the month or year they are for is about to end.
-//! The numbers are those of the page 「我的权益」 in NIO's app, which also lists the swaps of a month.
-//! `free_swaps` reads another page, where those have not been seen.
+//! `free_swaps` reads the numbers.
 
 use std::path::Path;
 
 use nio_auth::Level;
 use nio_core::{local_day_key, DAY_MS, SHANGHAI_OFFSET_MS};
-use nio_fetch::Transport;
-use nio_store::swap_perk::{EndingPerk, EndingPerks};
+use nio_store::swap_perk::{NioPerk, SwapPerks};
 use nio_store::Store;
-use serde_json::Value;
 
-use crate::nio_trips::{Reader, Stop};
 use crate::vehicle_alerts::{dispatch, DispatchOptions};
 
-const LIST_URL: &str =
-    "https://gateway-front-external.nio.com/moat/2001257/n/a/equity/center/getCardEquityList";
 const HOUR_MS: i64 = 60 * 60 * 1000;
 /// Enough to fit in another swap.
 const DAYS_BEFORE: i64 = 3;
 /// The days change at midnight, and not everyone has set quiet hours.
 const FROM_HOUR: i64 = 9;
 
-/// What is left to be told now.
-fn due(saved: &EndingPerks, now: i64) -> Vec<EndingPerk> {
+/// What is left to be told now. With swaps without a limit, nothing is lost.
+fn due(saved: &SwapPerks, now: i64) -> Vec<NioPerk> {
     let hour = (now + SHANGHAI_OFFSET_MS).rem_euclid(DAY_MS) / HOUR_MS;
-    let ends = |perk: &EndingPerk| {
+    if hour < FROM_HOUR || saved.perks.iter().any(|perk| perk.total.is_none()) {
+        return Vec::new();
+    }
+    let ends = |perk: &NioPerk| {
         let days = perk.days_left(now);
         days.is_some_and(|days| (0..=DAYS_BEFORE).contains(&days))
     };
-    let perks = saved.perks.iter().filter(|_| hour >= FROM_HOUR);
+    let perks = saved.perks.iter().filter(|perk| perk.left() > Some(0));
     let perks = perks.filter(|perk| ends(perk) && !saved.told.contains(&perk.id()));
     perks.cloned().collect()
 }
 
-/// Once a day, and when `remind` wants to know.
-pub(crate) async fn read<T: Transport>(
-    reader: &mut Reader<'_, T>,
-    store: &Store,
-    profile: &str,
-    car: &str,
-    now: i64,
-) {
-    let Ok(mut saved) = store.ending_perks(profile, car) else {
-        return;
-    };
-    if now - saved.asked_at < DAY_MS && !saved.again {
-        return;
-    }
-    let address = format!("{LIST_URL}?vehicleId={car}&accountId={}", reader.user);
-    match reader.ask(&address, None).await {
-        Ok(answer) if answer["result_code"] == "success" => {
-            saved.perks = ending(&answer["resultData"]);
-            saved.at = now;
-        }
-        Ok(_) | Err(Stop::Refused) => {}
-        Err(Stop::Later) => return,
-    }
-    saved.asked_at = now;
-    saved.again = false;
-    let _ = store.save_ending_perks(profile, car, &saved, now);
-}
-
-/// Free swaps anywhere, or swaps and charging away from home. Others are such as free power in kWh.
-fn is_swap(card: &Value) -> bool {
-    let code = card["equityCode"].as_str().unwrap_or_default();
-    let name = card["equityName"].as_str().unwrap_or_default();
-    matches!(code, "free_battery_exchange" | "outrange_charging") || name.contains("换电")
-}
-
-/// The free swaps among the benefits of a car. None when some are without a limit: then there is
-/// nothing to lose.
-fn ending(data: &Value) -> Vec<EndingPerk> {
-    let cards = data["cardVoList"].as_array().into_iter().flatten();
-    // The app shows 1 as 「权益不可用」.
-    let usable = |card: &&Value| is_swap(card) && card["useAvailable"] != 1;
-    let swaps: Vec<_> = cards.filter(usable).collect();
-    // NIO writes -999.
-    let endless = |card: &&Value| card["totalAmount"].as_f64().is_none_or(|n| n < 0.0);
-    if swaps.iter().any(endless) {
-        return Vec::new();
-    }
-    swaps.into_iter().filter_map(counted).collect()
-}
-
-fn counted(card: &Value) -> Option<EndingPerk> {
-    // The app names the dates by this: 当前周期, or 有效期 for all the time a benefit is valid. Of
-    // one with a number for every month, the latter is not the day its swaps are lost.
-    let of_period = match card["cardStyle"]["timeDescribeType"].as_str()? {
-        "current_cycle" | "current_month" | "current_year" | "year" => true,
-        "period" => !card["describe"].as_str()?.contains('每'),
-        _ => false,
-    };
-    let left = card["residualAmount"].as_f64()? as i64;
-    if !of_period || left <= 0 || card["unitText"] != "次" {
-        return None;
-    }
-    Some(EndingPerk {
-        name: card["equityName"].as_str()?.trim().to_string(),
-        left,
-        last: local_day_key(card["equityEndTime"].as_i64()?, SHANGHAI_OFFSET_MS),
-    })
-}
-
-fn message(perk: &EndingPerk, now: i64) -> (String, String) {
+fn message(perk: &NioPerk, now: i64) -> (String, String) {
     let when = match perk.days_left(now) {
         Some(days) if days > 0 => format!("还有 {days} 天到期"),
         _ => "今天到期".to_string(),
     };
     (
-        format!("免费换电还剩 {} 次", perk.left),
-        format!("「{}」{when}（{}）", perk.name, perk.last),
+        format!("免费换电还剩 {} 次", perk.left().unwrap_or_default()),
+        format!(
+            "「{}」{when}（{}）",
+            perk.name,
+            perk.last.as_deref().unwrap_or_default()
+        ),
     )
 }
 
@@ -126,7 +58,7 @@ pub(crate) fn remind(
     if !options.rules.wants("free_swap") || options.rules.quiet_ms(now) > 0 {
         return;
     }
-    let Ok(mut saved) = store.ending_perks(profile, car) else {
+    let Ok(mut saved) = store.swap_perks(profile, car) else {
         return;
     };
     let due = due(&saved, now);
@@ -136,17 +68,14 @@ pub(crate) fn remind(
     // A swap or a charge may have used one since. The next round asks; while NIO refuses, nothing is
     // told, as a wrong number is worse than none.
     if now - saved.at >= HOUR_MS {
-        if now - saved.asked_at >= HOUR_MS && !saved.again {
-            saved.again = true;
-            let _ = store.save_ending_perks(profile, car, &saved, now);
-        }
+        let _ = store.want_swap_perks(profile, car, now, HOUR_MS);
         return;
     }
     let today = local_day_key(now, SHANGHAI_OFFSET_MS);
     saved.told.retain(|told| *told >= today);
-    saved.told.extend(due.iter().map(EndingPerk::id));
+    saved.told.extend(due.iter().map(NioPerk::id));
     // Without that on disk the same would be sent again in ten minutes.
-    if store.save_ending_perks(profile, car, &saved, now).is_err() {
+    if store.save_swap_perks(profile, car, &saved, now).is_err() {
         return;
     }
     for perk in due {
@@ -158,8 +87,10 @@ pub(crate) fn remind(
 #[cfg(test)]
 mod tests {
     use super::*;
-    use nio_fetch::{HttpRequest, HttpResponse};
-    use serde_json::json;
+    use crate::free_swaps::tests::{monthly, with};
+    use crate::free_swaps::LIST_URL;
+    use nio_fetch::{HttpRequest, HttpResponse, Transport};
+    use serde_json::{json, Value};
     use std::path::PathBuf;
     use std::sync::atomic::{AtomicBool, AtomicUsize};
     use std::sync::Mutex;
@@ -167,23 +98,6 @@ mod tests {
     const MINUTE_MS: i64 = 60_000;
     /// 2027-01-16 00:00 in Shanghai, three days before the last day of the month in `monthly`.
     const DAY: i64 = 1_800_028_800_000;
-
-    /// As in the app of an owner with six swaps a month.
-    fn monthly(left: i64) -> Value {
-        json!({"equityName": "免费换电", "equityCode": "free_battery_exchange",
-            "describe": "每月共6次 已用${usedAmount}次", "unitText": "次", "totalAmount": 6,
-            "usedAmount": 6 - left, "residualAmount": left, "useAvailable": 2,
-            "equityBeginTime": 1_797_696_000_000_i64, "equityEndTime": 1_800_374_399_000_i64,
-            "cardStyle": {"haveResidualDisc": true, "timeDescribeType": "current_cycle"}})
-    }
-
-    fn with(card: &Value, changes: Value) -> Value {
-        let mut card = card.clone();
-        for (key, value) in changes.as_object().unwrap() {
-            card[key] = value.clone();
-        }
-        card
-    }
 
     /// The page of the benefits; `None` while NIO refuses.
     struct Nio {
@@ -369,50 +283,33 @@ mod tests {
         assert_eq!(told, [], "used up in the meantime");
     }
 
-    #[test]
-    fn only_swaps_with_a_number_that_are_lost_on_the_day_the_app_shows() {
-        let month = monthly(5);
-        let found = |cards: Value| {
-            let perks = ending(&json!({"title": "用车权益", "cardVoList": cards}));
-            let perk = |perk: EndingPerk| format!("{} {} {}", perk.name, perk.left, perk.last);
-            perks.into_iter().map(perk).collect::<Vec<_>>()
-        };
-        // Read with a real login on 2027-01-02, and the card of issue #201.
-        let away = json!({"equityName": "异地加电", "equityCode": "outrange_charging",
-            "describe": "每年共12次 已用${usedAmount}次", "unitText": "次", "totalAmount": 12,
-            "usedAmount": 10, "residualAmount": 2, "useAvailable": 2,
-            "equityBeginTime": 1_782_790_456_000_i64, "equityEndTime": 1_814_284_799_000_i64,
-            "cardStyle": {"haveResidualDisc": true, "timeDescribeType": "current_cycle"}});
-        let flow = json!({"equityName": "6年免费车联网", "describe": "首任车主每月可享8GB互联网车联流量",
-            "unitText": "GB", "totalAmount": -999, "usedAmount": 0, "residualAmount": -999,
-            "equityEndTime": 1_969_718_399_000_i64, "cardStyle": {"timeDescribeType": "period"}});
-        let power = json!({"equityName": "企业优享免费充电", "describe": "共2000度 已用853.18度",
-            "unitText": "度", "totalAmount": 2000, "residualAmount": 1146.82, "cardStyle": {}});
-        let valet = json!({"equityName": "一键加电", "unitText": "次", "totalAmount": -999,
-            "residualAmount": -999, "cardStyle": {}});
+    #[tokio::test]
+    async fn each_benefit_ends_on_its_own_day_and_unlimited_ones_have_none() {
+        let away = with(
+            &monthly(2),
+            json!({"equityName": "异地加电", "equityCode": "outrange_charging",
+            "equityEndTime": 1_800_374_399_000_i64 + DAY_MS}),
+        );
+        let (from, until) = (DAY + 9 * HOUR_MS, DAY + 33 * HOUR_MS + 30 * MINUTE_MS);
+        let owner = Owner::new(vec![monthly(5), away.clone()]);
+        let told = owner.told(from, until, &[]).await;
+        let texts: Vec<_> = told.iter().map(|(_, text)| text.as_str()).collect();
+        assert_eq!(
+            texts,
+            [
+                "免费换电还剩 5 次：「免费换电」还有 3 天到期（2027-01-19）",
+                "免费换电还剩 2 次：「异地加电」还有 3 天到期（2027-01-20）"
+            ]
+        );
         let for_life = json!({"equityName": "终身免费换电", "totalAmount": -999,
             "residualAmount": -999, "cardStyle": {}});
-        let both = ["免费换电 5 2027-01-19", "异地加电 2 2027-06-29"];
-        assert_eq!(found(json!([month, power, flow, valet, away])), both);
-        assert_eq!(found(json!([away, for_life])), [""; 0], "nothing is lost");
-
-        // NIO's pages also call six swaps a month 「终身免费换电权益(每月6次)」.
-        let named = with(&month, json!({"equityName": "终身免费换电"}));
-        assert_eq!(found(json!([named])), ["终身免费换电 5 2027-01-19"]);
-
-        let whole = json!({"timeDescribeType": "period"});
-        let coupon = json!({"describe": "共6次 已用1次", "cardStyle": whole});
-        assert_eq!(found(json!([with(&month, coupon)])).len(), 1);
-        for (why, change) in [
-            ("used up", json!({"residualAmount": 0})),
-            ("counted in kWh", json!({"unitText": "度"})),
-            ("cannot be used", json!({"useAvailable": 1})),
-            ("without a day", json!({"equityEndTime": null})),
-            ("not the end of the month", json!({"cardStyle": whole})),
-            ("nobody knows what ends then", json!({"cardStyle": {}})),
-        ] {
-            assert_eq!(found(json!([with(&month, change)])), [""; 0], "{why}");
+        let no_day = with(
+            &monthly(5),
+            json!({"cardStyle": {"timeDescribeType": "period"}}),
+        );
+        for cards in [vec![monthly(5), for_life], vec![no_day]] {
+            let owner = Owner::new(cards);
+            assert_eq!(owner.told(from, from + HOUR_MS, &[]).await, []);
         }
-        assert!(ending(&Value::Null).is_empty());
     }
 }

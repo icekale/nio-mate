@@ -6,49 +6,134 @@ use crate::fetch::orders_read_at;
 use crate::nio_trips::{Reader, Stop};
 use crate::vehicle_alerts::{dispatch, DispatchOptions};
 use nio_auth::Level;
-use nio_core::DAY_MS;
+use nio_core::{local_day_key, DAY_MS, SHANGHAI_OFFSET_MS};
 use nio_fetch::{Transport, VehicleSnapshot};
-use nio_store::swap_perk::{NioPerk, NioPerkAnswer, PerkUse};
+use nio_store::swap_perk::{NioPerk, PerkUse};
 use nio_store::Store;
 use serde_json::{json, Value};
 use std::path::Path;
 
-/// What the page 「服务和权益」 of NIO's app shows.
+/// What the page 「我的权益」 of NIO's app shows.
+pub(crate) const LIST_URL: &str =
+    "https://gateway-front-external.nio.com/moat/2001257/n/a/equity/center/getCardEquityList";
+/// What its page 「服务和权益」 shows.
 const PERK_URL: &str = "https://gateway-front-external.nio.com/moat/1100367/api/v1/otd/car/consumer/order/service/v3/init";
 
 const HOUR_MS: i64 = 60 * 60 * 1000;
 /// Far enough from empty to pass a station by.
 const LOW_SOC: f64 = 40.0;
+/// So much earlier NIO is asked how many are left.
+const AHEAD_SOC: f64 = 5.0;
 /// Only a swap or a charge brings the battery back above this.
 const REFILLED_SOC: f64 = 50.0;
 /// So far within three hours, a car is not in a city.
 const LONG_DRIVE_KM: f64 = 100.0;
 const LONG_DRIVE_MS: i64 = 3 * HOUR_MS;
-/// Orders are read once a day, but the last swap may have been two hours ago.
-const ORDERS_FRESH_MS: i64 = HOUR_MS;
+/// The numbers are read once a day, but the last swap may have been two hours ago.
+const FRESH_MS: i64 = HOUR_MS;
 
-/// Once a day.
-pub(crate) async fn read_perk<T: Transport>(
+/// Once a day, and when a reminder wants to know.
+pub(crate) async fn read_perks<T: Transport>(
     reader: &mut Reader<'_, T>,
     store: &Store,
     profile: &str,
     car: &str,
     now: i64,
 ) {
-    let Ok(saved) = store.nio_perk(profile, car) else {
+    let Ok(mut saved) = store.swap_perks(profile, car) else {
         return;
     };
-    if now - saved.at < DAY_MS {
+    if saved.again || now - saved.asked_at >= DAY_MS {
+        let address = format!("{LIST_URL}?vehicleId={car}&accountId={}", reader.user);
+        match reader.ask(&address, None).await {
+            Ok(answer) if answer["result_code"] == "success" => {
+                if let Some(cards) = answer["resultData"]["cardVoList"].as_array() {
+                    saved.perks = cards.iter().filter_map(listed).collect();
+                    saved.at = now;
+                }
+            }
+            Ok(_) | Err(Stop::Refused) => {}
+            Err(Stop::Later) => return,
+        }
+        saved.asked_at = now;
+        saved.again = false;
+        let _ = store.save_swap_perks(profile, car, &saved, now);
+    }
+    if now - saved.at >= DAY_MS {
+        read_perk(reader, store, profile, car, now).await;
+    }
+}
+
+/// Free swaps anywhere, or swaps and charging away from home. Others are such as free power in kWh.
+fn listed(card: &Value) -> Option<NioPerk> {
+    let name = card["equityName"].as_str()?.trim();
+    let code = card["equityCode"].as_str().unwrap_or_default();
+    let swaps = matches!(code, "free_battery_exchange" | "outrange_charging");
+    // The app shows 1 as 「权益不可用」.
+    if !(swaps || name.contains("换电")) || card["useAvailable"] == 1 {
+        return None;
+    }
+    // NIO writes -999 when there is no limit.
+    let total = card["totalAmount"].as_f64().filter(|total| *total >= 0.0);
+    let total = total.map(|total| total as i64);
+    let left = card["residualAmount"].as_f64().map(|left| left as i64);
+    if total == Some(0) || total.is_some() && (left.is_none() || card["unitText"] != "次") {
+        return None;
+    }
+    // The app names the dates by this: 当前周期, or 有效期 for all the time a benefit is valid. Of
+    // one with a number for every month, the latter is not the day its swaps are lost.
+    let of_period = match card["cardStyle"]["timeDescribeType"].as_str() {
+        Some("current_cycle" | "current_month" | "current_year" | "year") => true,
+        Some("period") => card["describe"]
+            .as_str()
+            .is_some_and(|text| !text.contains('每')),
+        _ => false,
+    };
+    let day = |field: &str| {
+        let at = card[field]
+            .as_i64()
+            .filter(|_| of_period && total.is_some())?;
+        Some(local_day_key(at, SHANGHAI_OFFSET_MS))
+    };
+    Some(NioPerk {
+        name: name.to_string(),
+        total,
+        used: total
+            .zip(left)
+            .map_or(0, |(total, left)| (total - left).max(0)),
+        first: day("equityBeginTime"),
+        last: day("equityEndTime"),
+    })
+}
+
+/// Another page of NIO's app, for when the list cannot be read. Swaps of a month have not been seen
+/// there. Once a day.
+async fn read_perk<T: Transport>(
+    reader: &mut Reader<'_, T>,
+    store: &Store,
+    profile: &str,
+    car: &str,
+    now: i64,
+) {
+    let Ok(mut saved) = store.nio_perk(profile, car) else {
+        return;
+    };
+    if now - saved.at.max(saved.asked_at) < DAY_MS {
         return;
     }
     let question = json!({ "vehicleId": car });
-    let perk = match reader.ask_form(PERK_URL, "bizData", &question).await {
-        Ok(answer) if answer["result_code"] == "success" => perk(&answer["resultData"]),
-        // What was read before stays until its last day.
-        Ok(_) | Err(Stop::Refused) => saved.perk,
+    match reader.ask_form(PERK_URL, "bizData", &question).await {
+        Ok(answer) if answer["result_code"] == "success" => {
+            saved.perk = perk(&answer["resultData"]);
+            saved.at = now;
+        }
+        // What was read before stays until its last day, and so does the time: the swaps since then
+        // still have to be added.
+        Ok(_) | Err(Stop::Refused) => {}
         Err(Stop::Later) => return,
-    };
-    let _ = store.save_nio_perk(profile, car, &NioPerkAnswer { at: now, perk });
+    }
+    saved.asked_at = now;
+    let _ = store.save_nio_perk(profile, car, &saved);
 }
 
 /// The benefit that is counted in swaps, or has no limit. The others are such as a home charger. Free
@@ -145,7 +230,7 @@ pub(crate) fn remind(
         let _ = store.save_perk_reminder(profile, car, &reminder, now);
     }
     let wanted = options.rules.wants("free_swap") && options.rules.quiet_ms(now) == 0;
-    if reminder.told || !wanted || sample.soc <= 0.0 || sample.soc > LOW_SOC {
+    if reminder.told || !wanted || sample.soc <= 0.0 || sample.soc > LOW_SOC + AHEAD_SOC {
         return false;
     }
     let driven = store.driven_since(profile, car, now - LONG_DRIVE_MS, sample.mileage);
@@ -159,16 +244,33 @@ pub(crate) fn remind(
     let Some(left) = perk.left.filter(|_| perk.other.is_none()) else {
         return false;
     };
-    let read_at = orders_read_at(store, account, orders_dir);
-    if read_at.is_none_or(|at| now - at > ORDERS_FRESH_MS) {
-        // Refused or offline: a wrong number is worse than none.
-        if now - reminder.asked_at < ORDERS_FRESH_MS {
+    // A swap or a charge may have used one since. The next round asks, which takes some minutes.
+    let list = store.swap_perks(profile, car).unwrap_or_default();
+    let fresh = now - list.at < FRESH_MS;
+    if !fresh && now - list.asked_at >= FRESH_MS {
+        let _ = store.want_swap_perks(profile, car, now, FRESH_MS);
+        return false;
+    }
+    if sample.soc > LOW_SOC {
+        return false;
+    }
+    if !fresh {
+        // Refused: the orders show the swaps since then.
+        let read_at = orders_read_at(store, account, orders_dir);
+        if read_at.is_none_or(|at| now - at > FRESH_MS) {
+            // Refused or offline: a wrong number is worse than none.
+            if now - reminder.asked_at < FRESH_MS {
+                return false;
+            }
+            reminder.asked_at = now;
+            return store
+                .save_perk_reminder(profile, car, &reminder, now)
+                .is_ok();
+        }
+        // What paid for the latest one is read after the list of orders.
+        if store.payments_missing(account).unwrap_or(true) {
             return false;
         }
-        reminder.asked_at = now;
-        return store
-            .save_perk_reminder(profile, car, &reminder, now)
-            .is_ok();
     }
     if left == 0 {
         return false;
@@ -186,7 +288,7 @@ pub(crate) fn remind(
 }
 
 #[cfg(test)]
-mod tests {
+pub(crate) mod tests {
     use super::*;
     use serde_json::json;
 
@@ -225,6 +327,12 @@ mod tests {
             "first": "2026-05-20", "last": "2027-05-19"}});
         let away = serde_json::from_value(away).unwrap();
         store.save_nio_perk("p", "a", &away).unwrap();
+        // NIO has just refused to show the list.
+        let refused = nio_store::swap_perk::SwapPerks {
+            asked_at: START + 60 * MINUTE_MS,
+            ..Default::default()
+        };
+        store.save_swap_perks("p", "a", &refused, day).unwrap();
         let queue = dir.join("queue.json");
         let lookup = |key: &str| (key == "NIO_ALERT_OFF").then(|| off.to_string());
         let mut options = DispatchOptions::from_lookup(lookup);
@@ -358,19 +466,10 @@ mod tests {
             asked.iter().any(|path| path.ends_with("/month_journeys")),
             "{asked:?}"
         );
-        assert_eq!(store.nio_perk("p", "a").unwrap().at, later);
+        let saved = store.nio_perk("p", "a").unwrap();
+        assert_eq!((saved.at, saved.asked_at), (START, later));
         let kept = store.swap_perk("p", "a", later).unwrap().unwrap();
         assert_eq!((kept.used, kept.left), (3, Some(9)));
-        store
-            .save_nio_perk(
-                "p",
-                "a",
-                &NioPerkAnswer {
-                    at: START,
-                    ..store.nio_perk("p", "a").unwrap()
-                },
-            )
-            .unwrap();
         let found = |now: i64| store.swap_perk("p", "a", now).unwrap();
         let perk = found(START).unwrap();
         assert_eq!(perk.name, "全年异地加电");
@@ -387,6 +486,147 @@ mod tests {
         assert_eq!((perk.used, perk.left), (4, Some(8)));
         assert!(perk.highway_only);
         assert!(found(START + 300 * DAY_MS).is_none(), "the year is over");
+        std::fs::remove_dir_all(dir).unwrap();
+    }
+
+    /// As in the app of an owner with six swaps a month, until 2027-01-19.
+    pub(crate) fn monthly(left: i64) -> Value {
+        json!({"equityName": "免费换电", "equityCode": "free_battery_exchange",
+            "describe": "每月共6次 已用${usedAmount}次", "unitText": "次", "totalAmount": 6,
+            "usedAmount": 6 - left, "residualAmount": left, "useAvailable": 2,
+            "equityBeginTime": 1_797_696_000_000_i64, "equityEndTime": 1_800_374_399_000_i64,
+            "cardStyle": {"haveResidualDisc": true, "timeDescribeType": "current_cycle"}})
+    }
+
+    pub(crate) fn with(card: &Value, changes: Value) -> Value {
+        let mut card = card.clone();
+        for (key, value) in changes.as_object().unwrap() {
+            card[key] = value.clone();
+        }
+        card
+    }
+
+    fn shown(card: &Value) -> String {
+        listed(card).map_or_else(String::new, |perk| {
+            let (left, last) = (perk.left(), perk.last.as_deref().unwrap_or("?"));
+            let left = left.map_or("不限".to_string(), |left| left.to_string());
+            format!("{} {left} {last}", perk.name)
+        })
+    }
+
+    #[test]
+    fn the_list_shows_swaps_with_a_number_and_the_day_they_are_lost() {
+        let month = monthly(5);
+        // Read with a real login on 2027-01-02, and the card of issue #201.
+        let away = json!({"equityName": "异地加电", "equityCode": "outrange_charging",
+            "describe": "每年共12次 已用${usedAmount}次", "unitText": "次", "totalAmount": 12,
+            "usedAmount": 10, "residualAmount": 2, "useAvailable": 2,
+            "equityBeginTime": 1_782_790_456_000_i64, "equityEndTime": 1_814_284_799_000_i64,
+            "cardStyle": {"haveResidualDisc": true, "timeDescribeType": "current_cycle"}});
+        let flow = json!({"equityName": "6年免费车联网", "describe": "首任车主每月可享8GB互联网车联流量",
+            "unitText": "GB", "totalAmount": -999, "usedAmount": 0, "residualAmount": -999,
+            "equityEndTime": 1_969_718_399_000_i64, "cardStyle": {"timeDescribeType": "period"}});
+        let power = json!({"equityName": "企业优享免费充电", "describe": "共2000度 已用853.18度",
+            "unitText": "度", "totalAmount": 2000, "residualAmount": 1146.82, "cardStyle": {}});
+        let valet = json!({"equityName": "一键加电", "unitText": "次", "totalAmount": -999,
+            "residualAmount": -999, "cardStyle": {}});
+        let for_life = json!({"equityName": "终身免费换电", "totalAmount": -999,
+            "residualAmount": -999, "cardStyle": {}});
+        assert_eq!(shown(&month), "免费换电 5 2027-01-19");
+        assert_eq!(shown(&away), "异地加电 2 2027-06-29");
+        let first = listed(&month).unwrap().first;
+        assert_eq!(first.as_deref(), Some("2026-12-20"));
+        assert_eq!(shown(&for_life), "终身免费换电 不限 ?");
+        for other in [flow, power, valet, json!(null)] {
+            assert_eq!(shown(&other), "");
+        }
+        // NIO's pages also call six swaps a month 「终身免费换电权益(每月6次)」.
+        let named = with(&month, json!({"equityName": "终身免费换电"}));
+        assert_eq!(shown(&named), "终身免费换电 5 2027-01-19");
+
+        let whole = json!({"timeDescribeType": "period"});
+        let once = json!({"describe": "共6次 已用1次", "cardStyle": whole});
+        for (change, expected) in [
+            (once, "免费换电 5 2027-01-19"),
+            (json!({"residualAmount": 0}), "免费换电 0 2027-01-19"),
+            (json!({"equityEndTime": null}), "免费换电 5 ?"),
+            // The end of the benefit is not the end of the month.
+            (json!({"cardStyle": whole}), "免费换电 5 ?"),
+            (json!({"cardStyle": {}}), "免费换电 5 ?"),
+            (json!({"unitText": "度"}), ""),
+            (json!({"residualAmount": null}), ""),
+            (json!({"useAvailable": 1}), ""),
+        ] {
+            assert_eq!(shown(&with(&month, change.clone())), expected, "{change}");
+        }
+    }
+
+    /// On a long drive the list is read again first: here a charge took one since the morning.
+    #[test]
+    fn the_swaps_of_a_month_are_told_on_a_long_drive_from_a_list_that_was_just_read() {
+        let dir = std::env::temp_dir().join(format!("nio-month-{}", nio_auth::random_uuid()));
+        let store = Store::open_data_dir(&dir).unwrap();
+        let queue = dir.join("queue.json");
+        let mut options = DispatchOptions::from_lookup(|_| None);
+        options.desktop_notify_file = Some(queue.clone());
+        let list = |at: i64, left: i64| {
+            let card = with(&monthly(left), json!({"equityEndTime": START + 9 * DAY_MS}));
+            let mut list = store.swap_perks("p", "a").unwrap();
+            (list.at, list.asked_at, list.again) = (at, at, false);
+            list.perks = vec![listed(&card).unwrap()];
+            store.save_swap_perks("p", "a", &list, at).unwrap();
+        };
+        list(START - 5 * HOUR_MS, 4);
+        let position = json!({"profile": "p", "vehicleId": "a", "ts": START - HOUR_MS, "lat": 30.0,
+            "lng": 120.0, "soc": 90.0, "mileage": 5000.0, "vehicleState": 1});
+        let position = serde_json::from_value(position).unwrap();
+        store.record_vehicle_log(&position).unwrap();
+        let drive = |at: i64, soc: f64| {
+            let now = sample(at, soc, 5150.0);
+            let asked = remind(&store, ("p", "a"), ("p", &dir), &dir, &now, &options, at);
+            assert!(!asked, "the orders are not needed");
+            std::fs::read_to_string(&queue).unwrap_or_default()
+        };
+        let asks = || store.swap_perks("p", "a").unwrap().again;
+        assert_eq!((drive(START - 1, 46.0), asks()), (String::new(), false));
+        assert_eq!((drive(START, 44.0), asks()), (String::new(), true));
+        list(START + 5 * MINUTE_MS, 3);
+        assert_eq!(drive(START + 6 * MINUTE_MS, 42.0), "");
+        let text = drive(START + 12 * MINUTE_MS, 40.0);
+        assert!(text.contains("免费换电还剩 3 次"), "{text}");
+        assert!(text.contains("这次可以用车主权益"), "{text}");
+        let again = drive(START + 13 * MINUTE_MS, 39.0);
+        assert_eq!(again.matches("还剩").count(), 1);
+        std::fs::remove_dir_all(dir).unwrap();
+    }
+
+    /// The swap since the last answer used to be forgotten then.
+    #[tokio::test]
+    async fn a_refusal_does_not_give_a_swap_back() {
+        use std::sync::atomic::{AtomicBool, AtomicUsize};
+        let dir = std::env::temp_dir().join(format!("nio-refused-{}", nio_auth::random_uuid()));
+        let store = Store::open_data_dir(&dir).unwrap();
+        let login: nio_auth::SavedLogin = serde_json::from_value(json!({
+            "token": "secret", "userId": "u", "deviceId": "d", "profile": "p", "cars": [],
+        }))
+        .unwrap();
+        let cars = ["a".to_string()];
+        let left = |now: i64| store.swap_perk("p", "a", now).unwrap().unwrap().left;
+        for (broken, now) in [(false, START), (true, START + 25 * HOUR_MS)] {
+            let nio = Nio(Default::default(), broken);
+            let (slow, cancel) = (AtomicUsize::new(usize::MAX), AtomicBool::new(false));
+            let login = login.clone();
+            crate::nio_trips::read_trips(&nio, &store, login, &cars, None, &slow, &cancel, now)
+                .await;
+            let order = json!({
+                "orderType": "pe_shaman_change", "orderNo": "2", "vehicleId": "a",
+                "priceCash": "100", "createTime": START / 1000 + 7200, "orderStatus": "100",
+                "orderStatusName": "已完成", "resourceAddress": "示例高速西山停车区", "isRight": true,
+            });
+            store.record_orders_to_db("p", &[order], now).unwrap();
+            store.sync_swap_orders_from_db("p", "a", now).unwrap();
+            assert_eq!(left(now + HOUR_MS), Some(8), "refused: {broken}");
+        }
         std::fs::remove_dir_all(dir).unwrap();
     }
 }

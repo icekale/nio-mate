@@ -336,6 +336,8 @@ The development server forwards `/api` and `/data` to `http://localhost:17861`. 
 ### Unreleased
 
 - **A notification before free battery swaps expire**: if some of the free swaps for the month or year are unused, you are told once, 3 days before they expire, how many are left and on which day they end. It is sent after 9:00 Beijing time, or once the quiet hours are over. The number comes from "My benefits" (我的权益) in the NIO app and is read again before sending; if that fails, nothing is sent. Unlimited swaps are left out. It shares the "Free battery swaps" switch under "Notifications" with the one for long trips. Only for NIO accounts; 4 or 6 swaps a month have not been tried with a real account yet.
+- **The 4 or 6 free swaps a month are now counted down**: "Free swaps" under Energy → Swap archive is now read from "My benefits" (我的权益) in the NIO app. Before, these swaps were not taken off the number, and there was no notification on long trips. If the car has several benefits, one that still has swaps left is shown. 4 or 6 swaps a month have not been tried with a real account yet.
+- **The number left no longer goes back up when NIO cannot be read**: swaps that had already been taken off used to be added back.
 
 ### v2.18.1
 
