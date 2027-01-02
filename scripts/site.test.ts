@@ -152,8 +152,8 @@ test("点语言图标停在同一处，并记住选了哪种", () => {
 test("英文页里没有漏译的中文", () => {
   for (const name of names) {
     const page = pages.get(`en/${name}`)!.replace(/<a class="lang"[^>]*>/, "").replace(/<!--[\s\S]*?-->|<style>[\s\S]*?<\/style>/g, "");
-    // 接收函数按中文认安装方式，这几个值不显示出来
-    const shown = page.replace(/<script>[\s\S]*?<\/script>/g, "").replace(/(name="app" value=)"[^"]+"/g, "$1");
+    // 类型和安装方式按中文提交，这几个值不显示出来
+    const shown = page.replace(/<script>[\s\S]*?<\/script>/g, "").replace(/(name="(?:app|type)" value=)"[^"]+"/g, "$1");
     assert.doesNotMatch(shown, /[\u3000-\u303f\u3400-\u9fff\uff00-\uffef]/, name);
     for (const [, script] of page.matchAll(/<script>([\s\S]*?)<\/script>/g)) assert.doesNotMatch(script.replace(/\/\/ .*$/gm, "").replace(/way = \{[^}]+\}/, ""), /[\u3000-\u9fff]/, name);
   }
@@ -431,7 +431,7 @@ test("反馈存进私有仓库，别人写的内容按原样显示", async () =>
   assert.deepEqual([issue.method, issue.path, issue.token, issue.body.title], ["POST", "issues", "Bearer test-token", "首页打不开"]);
   assert.ok(issue.body.body.includes("\\!\\[x\\]\\(https\\:"));
   assert.doesNotMatch(issue.body.body, /@someone|[^\\]<b|#12/);
-  assert.match(issue.body.body, /- 安装方式：Mac 版\n- 版本号：没有填\n- 品牌车型：没有填\n- 联系方式：微信 \\- 假的一行$/);
+  assert.match(issue.body.body, /- 类型：没有填\n- 安装方式：Mac 版\n- 版本号：没有填\n- 品牌车型：没有填\n- 联系方式：微信 \\- 假的一行$/);
 });
 
 test("截图最多三张，只收 JPEG，传不上去时照样收下文字", async () => {
@@ -495,7 +495,10 @@ test("反馈页和接收函数的地址、字段一致，用 http 打开也能�
     assert.match(page, /<form id="form" action="https:\/\/niomate\.net\/api\/feedback" hidden>/);
     const fields = new Set([...page.matchAll(/<(?:input|textarea)[^>]* name="([^"]+)"/g)].map(([, name]) => name));
     for (const name of fields) assert.ok(receiver.includes(`'${name}'`), name);
-    assert.equal(fields.size, 6);
+    assert.equal(fields.size, 7);
+    // 每一种类型都有自己的标题和提示
+    const types = [...page.matchAll(/name="type" value="([^"]+)"/g)].map(([, value]) => value);
+    assert.equal([...page.match(/const kinds = \[(.+)\];/)![1]!.matchAll(/\['/g)].length, types.length);
   }
   for (const origin of ["https://niomate.net", "http://niomate.net"]) assert.equal((await submit({ text: "问题" }, { origin })).allow, origin);
   assert.equal((await submit({ text: "问题" }, { origin: "https://a.test" })).allow, null);

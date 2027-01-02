@@ -4,7 +4,7 @@ const REPO = 'icekale/nio-mate-feedback';
 const SITES = ['https://niomate.net', 'http://niomate.net'];
 const HOURLY = 20; // 一小时最多收几条，所有人合计，防止有人用脚本灌满仓库
 const GATHERED = 200; // 一小时最多数几位收齐萤火虫的
-const FIELDS = [['app', '安装方式'], ['version', '版本号'], ['car', '品牌车型'], ['contact', '联系方式']];
+const FIELDS = [['type', '类型'], ['app', '安装方式'], ['version', '版本号'], ['car', '品牌车型'], ['contact', '联系方式']];
 
 addEventListener('fetch', event => event.respondWith((event.request.url.endsWith('/api/fireflies') ? gather : receive)(event.request)));
 
