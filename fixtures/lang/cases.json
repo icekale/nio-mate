@@ -14,6 +14,8 @@
   ["累计行驶已超过 3 万公里", "The car has passed 30,000 km"],
   ["免费换电还剩 1 次", "1 free swap left"],
   ["免费换电还剩 11 次", "11 free swaps left"],
+  ["「免费换电」还有 3 天到期（2027-01-19）", "\"Free battery swaps\" expires in 3 days (2027-01-19)"],
+  ["「异地加电」今天到期（2027-06-29）", "\"异地加电\" expires today (2027-06-29)"],
   ["电量 38%。免费的只能在高速服务区用，下高速去市区的站要付钱。这些次数 2027/05/19 到期", "Battery at 38%. Free swaps only work at highway service areas, city stations cost money. They expire on 2027/05/19"],
   ["今天的行程里还没有用 NOP+。已经连续 3 天，今天不用就会中断", "No NOP+ in today's trips yet. Your streak of 3 days ends if you don't use it today"],
   ["「蔚来 · 家人」的登录需要重新验证", "The sign-in of \"NIO · 家人\" needs to be confirmed again"],

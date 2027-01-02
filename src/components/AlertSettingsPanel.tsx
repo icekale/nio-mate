@@ -20,7 +20,7 @@ const GROUPS: { title: string; kinds: Kind[] }[] = [
   ] },
   { title: t`用车`, kinds: [
     { id: "place", label: t`到达和离开围栏`, hint: t`还要在「地理围栏」里为每个地点打开` },
-    { id: "free_swap", label: t`免费换电`, hint: t`长途中电量低于 40% 时提醒还剩几次` },
+    { id: "free_swap", label: t`免费换电`, hint: t`长途中电量低于 40% 时提醒还剩几次；没用完的在到期前 3 天再提醒一次` },
     { id: "streak", label: t`NOP+ 打卡`, hint: t`已经连续 2 天以上、今天开了车还没用时，傍晚提醒一次` },
     { id: "milestone", label: t`每满 1 万公里` },
     { id: "insurance", label: t`保险快到期`, hint: t`还剩 30 天和 7 天时各提醒一次，要先在「统计总览」的固定支出里填写保险` },

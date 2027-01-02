@@ -132,6 +132,7 @@ pub(crate) async fn read_trips(
     if nio {
         for (keeper, car) in &keepers {
             crate::free_swaps::read_perk(&mut reader, store, keeper, car, now).await;
+            crate::expiring_swaps::read(&mut reader, store, keeper, car, now).await;
         }
     }
     let mut shown = Vec::new();
@@ -574,7 +575,7 @@ pub(crate) struct Reader<'a, T: Transport> {
     /// Of the account that asks.
     profile: &'a str,
     now: i64,
-    user: String,
+    pub(crate) user: String,
     pub(crate) brand: nio_auth::Brand,
     slow: &'a AtomicUsize,
     cancel: &'a AtomicBool,
@@ -917,7 +918,7 @@ mod tests {
 
     impl Transport for Nio {
         async fn send(&self, request: HttpRequest) -> Result<HttpResponse, String> {
-            if request.method == "POST" {
+            if request.method == "POST" || request.url.path().contains("/equity/") {
                 return no_bills();
             }
             if request.url.path().contains("/borrowed/") {
@@ -1165,7 +1166,7 @@ mod tests {
 
     impl Transport for Years {
         async fn send(&self, request: HttpRequest) -> Result<HttpResponse, String> {
-            if request.method == "POST" {
+            if request.method == "POST" || request.url.path().contains("/equity/") {
                 return no_bills();
             }
             let left = self.down.load(Ordering::Relaxed);
@@ -1747,7 +1748,7 @@ mod tests {
 
     impl Transport for Gate {
         async fn send(&self, request: HttpRequest) -> Result<HttpResponse, String> {
-            if request.method == "POST" {
+            if request.method == "POST" || request.url.path().contains("/equity/") {
                 return no_bills();
             }
             if !self.0.load(Ordering::SeqCst) {
