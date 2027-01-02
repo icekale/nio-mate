@@ -79,8 +79,8 @@
     <div><label id="text-label" for="text">What is the problem?</label><small id="text-hint">Which page, what you did and what you saw, when it started and whether it still happens.</small><textarea id="text" name="text" required maxlength="5000" aria-describedby="text-hint"></textarea></div>
     <fieldset><legend>Which one do you use? <small>Optional</small></legend><div class="ways"><label><input type="radio" name="app" value="Docker 版">Docker version</label><label><input type="radio" name="app" value="Mac 版">Mac version</label><label><input type="radio" name="app" value="安卓应用">Android app</label><label><input type="radio" name="app" value="还没装好">Not installed yet</label></div></fieldset>
     <div class="two">
-      <div><label for="version">Version number <small>Optional, at the very bottom of the app. Filled in for you if you come from “Report a problem” inside the app</small></label><input id="version" name="version" maxlength="100" autocomplete="off" placeholder="v2.19.0"></div>
-      <div><label for="car">Brand and model <small>Optional</small></label><input id="car" name="car" maxlength="100" autocomplete="off" placeholder="NIO ET5T"></div>
+      <div><label for="version">Version number <small>Optional, at the very bottom of the app. Filled in for you if you come from “Report a problem” inside the app</small></label><input id="version" name="version" maxlength="100" autocomplete="off" placeholder="v2.19.0" list="versions"><datalist id="versions"></datalist></div>
+      <div><label for="car">Brand and model <small>Optional</small></label><input id="car" name="car" maxlength="100" autocomplete="off" placeholder="NIO ET5T" list="cars"><datalist id="cars"><option value="NIO ET5"><option value="NIO ET5T"><option value="NIO ET7"><option value="NIO ET9"><option value="NIO ES6"><option value="NIO ES7"><option value="NIO ES8"><option value="NIO ES9"><option value="NIO EC6"><option value="NIO EC7"><option value="ONVO L60"><option value="ONVO L80"><option value="ONVO L90"><option value="Firefly"></datalist></div>
     </div>
     <div role="group" aria-labelledby="shots-name"><strong id="shots-name">Screenshots <small>Optional, up to 3</small></strong><br><span class="add">Add screenshots<input id="pick" type="file" accept="image/*" multiple aria-label="Add screenshots"></span><ul class="shots" id="shots"></ul></div>
     <div><label for="contact">Contact <small>Optional. Email is best, a WeChat ID also works; with only a phone number we may not be able to reach you. Only used to reply to you</small></label><input id="contact" name="contact" maxlength="100" autocomplete="off"></div>
@@ -114,6 +114,11 @@ addEventListener('pageshow', showKind); // 后退回来时浏览器会恢复选�
 const from = new URLSearchParams(location.search), way = { mac: 'Mac 版', docker: 'Docker 版', android: '安卓应用' }[from.get('app')];
 for (const option of form.elements.app) option.defaultChecked = option.value === way;
 if (/^\d[\w.-]{0,30}$/.test(from.get('version'))) $('version').defaultValue = `v${from.get('version')}`;
+
+// 版本号的提示从更新页的列表里读，发新版时不用改这里。读不到时照样能自己写
+fetch('updates.html').then(response => response.text()).then(page => {
+  $('versions').append(...[...new DOMParser().parseFromString(page, 'text/html').querySelectorAll('.log h3')].map(title => new Option('', title.firstChild.textContent)));
+}).catch(() => {});
 
 // 选好就显示出来，方便检查有没有要遮住的内容
 $('pick').addEventListener('change', async e => {

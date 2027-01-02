@@ -79,8 +79,8 @@
     <div><label id="text-label" for="text">遇到了什么问题</label><small id="text-hint">在哪个页面、做了什么、看到了什么，什么时候开始的，现在还这样吗。</small><textarea id="text" name="text" required maxlength="5000" aria-describedby="text-hint"></textarea></div>
     <fieldset><legend>装的是哪一种 <small>选填</small></legend><div class="ways"><label><input type="radio" name="app" value="Docker 版">Docker 版</label><label><input type="radio" name="app" value="Mac 版">Mac 版</label><label><input type="radio" name="app" value="安卓应用">安卓应用</label><label><input type="radio" name="app" value="还没装好">还没装好</label></div></fieldset>
     <div class="two">
-      <div><label for="version">版本号 <small>选填，在应用最下面；从应用里点「反馈问题」进来会自动填好</small></label><input id="version" name="version" maxlength="100" autocomplete="off" placeholder="v2.19.0"></div>
-      <div><label for="car">品牌车型 <small>选填</small></label><input id="car" name="car" maxlength="100" autocomplete="off" placeholder="蔚来 ET5T"></div>
+      <div><label for="version">版本号 <small>选填，在应用最下面；从应用里点「反馈问题」进来会自动填好</small></label><input id="version" name="version" maxlength="100" autocomplete="off" placeholder="v2.19.0" list="versions"><datalist id="versions"></datalist></div>
+      <div><label for="car">品牌车型 <small>选填</small></label><input id="car" name="car" maxlength="100" autocomplete="off" placeholder="蔚来 ET5T" list="cars"><datalist id="cars"><option value="蔚来 ET5"><option value="蔚来 ET5T"><option value="蔚来 ET7"><option value="蔚来 ET9"><option value="蔚来 ES6"><option value="蔚来 ES7"><option value="蔚来 ES8"><option value="蔚来 ES9"><option value="蔚来 EC6"><option value="蔚来 EC7"><option value="乐道 L60"><option value="乐道 L80"><option value="乐道 L90"><option value="萤火虫"></datalist></div>
     </div>
     <div role="group" aria-labelledby="shots-name"><strong id="shots-name">截图 <small>选填，最多 3 张</small></strong><br><span class="add">添加截图<input id="pick" type="file" accept="image/*" multiple aria-label="添加截图"></span><ul class="shots" id="shots"></ul></div>
     <div><label for="contact">联系方式 <small>选填，建议留邮箱，也可以留微信号；只留手机号可能联系不上。只用来回复你</small></label><input id="contact" name="contact" maxlength="100" autocomplete="off"></div>
@@ -112,6 +112,11 @@ addEventListener('pageshow', showKind); // 后退回来时浏览器会恢复选�
 const from = new URLSearchParams(location.search), way = { mac: 'Mac 版', docker: 'Docker 版', android: '安卓应用' }[from.get('app')];
 for (const option of form.elements.app) option.defaultChecked = option.value === way;
 if (/^\d[\w.-]{0,30}$/.test(from.get('version'))) $('version').defaultValue = `v${from.get('version')}`;
+
+// 版本号的提示从更新页的列表里读，发新版时不用改这里。读不到时照样能自己写
+fetch('updates.html').then(response => response.text()).then(page => {
+  $('versions').append(...[...new DOMParser().parseFromString(page, 'text/html').querySelectorAll('.log h3')].map(title => new Option('', title.firstChild.textContent)));
+}).catch(() => {});
 
 // 选好就显示出来，方便检查有没有要遮住的内容
 $('pick').addEventListener('change', async e => {
