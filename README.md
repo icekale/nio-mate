@@ -20,7 +20,7 @@
 </p>
 
 <p align="center">
-  <img alt="Version" src="https://img.shields.io/badge/version-2.18.1-16a34a">
+  <img alt="Version" src="https://img.shields.io/badge/version-2.19.0-16a34a">
   <img alt="macOS" src="https://img.shields.io/badge/macOS-14%2B-111827">
   <img alt="Docker" src="https://img.shields.io/badge/Docker-amd64%20%7C%20arm64-2496ED">
   <img alt="License" src="https://img.shields.io/badge/license-AGPL--3.0-blue">
@@ -330,7 +330,7 @@ npm run dev
 
 ## 更新日志
 
-### 未发布
+### v2.19.0
 
 - **免费换电快到期时提醒**：每月或每年的免费换电没用完，到期前 3 天提醒一次，写明还剩几次、哪天到期。早上 9 点后发送，免打扰时段内的等结束后补发。次数来自蔚来 APP 的「我的权益」，发之前会重新读一次，读不到就不发。不限次数的不提醒。和长途中的提醒共用「提醒」里的「免费换电」开关。只有蔚来账号有；每月 4 次、6 次的还没有用真实账号试过。
 - **每月 4 次、6 次的免费换电会扣次数**：「换电档案」的「免费次数」改为读蔚来 APP 的「我的权益」。以前这种换电不扣次数，也收不到长途中的提醒。有几种权益时，显示还有剩余的那种。每月 4 次、6 次的还没有用真实账号试过。
