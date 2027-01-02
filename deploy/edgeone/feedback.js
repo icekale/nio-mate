@@ -1,29 +1,33 @@
 // 主页「反馈问题」的接收函数，在 EdgeOne 的边缘函数里运行。设置步骤见同目录的 README.md
-// 每条反馈在私有仓库里开一个 issue，截图存进同一个仓库。更新页的萤火虫收齐了几个人也由它来数
+// 每条反馈在私有仓库里开一个 issue，截图存进同一个仓库。更新页的三个彩蛋各有几个人看完也由它来数
 const REPO = 'icekale/nio-mate-feedback';
 const SITES = ['https://niomate.net', 'http://niomate.net'];
 const HOURLY = 20; // 一小时最多收几条，所有人合计，防止有人用脚本灌满仓库
-const GATHERED = 200; // 一小时最多数几位收齐萤火虫的
+const GATHERED = 200; // 每个彩蛋一小时最多数几位
+const EGGS = ['fireflies', 'swaps', 'packs']; // 萤火虫「关灯」、蔚来「换电」、乐道「装车」
 const FIELDS = [['type', '类型'], ['app', '安装方式'], ['version', '版本号'], ['car', '品牌车型'], ['contact', '联系方式']];
 
-addEventListener('fetch', event => event.respondWith((event.request.url.endsWith('/api/fireflies') ? gather : receive)(event.request)));
+addEventListener('fetch', event => {
+  const egg = /\/api\/fireflies(?:\?of=(.*))?$/.exec(event.request.url);
+  event.respondWith(egg ? gather(event.request, egg[1] ?? EGGS[0]) : receive(event.request));
+});
 
 function replier(origin) {
   return (status, body) => new Response(JSON.stringify(body), { status, headers: { 'content-type': 'application/json; charset=utf-8', 'cache-control': 'no-store', ...SITES.includes(origin) && { 'access-control-allow-origin': origin, vary: 'origin' } } });
 }
 
-// 又有一位收齐了萤火虫，答复是第几位。只存一个总数，不记是谁。
-// 数字在 count 分支的一个文件里，写的时候带上刚读到的版本，两个人同时到时 GitHub 会拒绝晚到的，重读再写
-async function gather(request) {
+// 又有一位看完了，答复是第几位。哪个彩蛋写在 ?of= 后面，没写就是萤火虫。都走同一个地址，控制台里的触发规则和限流不用跟着加。
+// 只存一个总数，不记是谁。数字在 count 分支里，每个彩蛋一个文件，写的时候带上刚读到的版本，两个人同时到时 GitHub 会拒绝晚到的，重读再写
+async function gather(request, egg) {
   const origin = request.headers.get('origin'), answer = replier(origin);
-  if (request.method !== 'POST' || !SITES.includes(origin)) return answer(403, {});
+  if (request.method !== 'POST' || !SITES.includes(origin) || !EGGS.includes(egg)) return answer(403, {});
   try {
     for (let tries = 0; tries < 5; tries++) {
-      const { content, sha } = await github('GET', 'contents/fireflies.json?ref=count'), old = JSON.parse(atob(content.replace(/\s/g, '')));
+      const { content, sha } = await github('GET', `contents/${egg}.json?ref=count`), old = JSON.parse(atob(content.replace(/\s/g, '')));
       const hour = Math.floor(Date.now() / 3600e3), total = old.total + 1, recent = old.hour === hour ? old.recent + 1 : 1;
       if (recent > GATHERED) return answer(429, {});
       try {
-        await github('PUT', 'contents/fireflies.json', { message: `第 ${total} 位`, branch: 'count', sha, content: btoa(JSON.stringify({ total, hour, recent })) });
+        await github('PUT', `contents/${egg}.json`, { message: `第 ${total} 位`, branch: 'count', sha, content: btoa(JSON.stringify({ total, hour, recent })) });
         return answer(200, { total });
       } catch (error) { if (!error.message.endsWith(' 409')) throw error; }
     }
