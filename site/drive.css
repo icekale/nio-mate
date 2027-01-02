@@ -27,29 +27,46 @@
 .auto::before { content: ""; border: solid transparent; border-width: 6px 0 6px 10px; border-left-color: var(--accent); }
 .auto[aria-pressed="true"]::before { width: 10px; height: 10px; border: 0; background: var(--accent); }
 
-/* 关灯：只有萤火虫配色有。圆点一明一暗，提醒车主这里可以按 */
-.dash .lamp { display: none; }
-[data-skin="firefly"] .lamp { display: inline-flex; }
-.lamp::before { content: ""; width: 10px; height: 10px; border-radius: 50%; background: #c9ea1c; box-shadow: 0 0 0 1.5px var(--ink); }
+/* 彩蛋的按钮，三家各一个。图标是要收集的东西：电芯、行李、萤火虫 */
+.egg::before { content: ""; width: 13px; height: 10px; border-radius: 2.5px; background: #00bebe; }
+[data-skin="onvo"] .egg::before { width: 12px; height: 12px; border-radius: 3px; background: #ff3d00; }
+[data-skin="firefly"] .egg::before { width: 10px; height: 10px; border-radius: 50%; background: #c9ea1c; box-shadow: 0 0 0 1.5px var(--ink); }
 /* 盖满整页，压在读数和画面下面。滚动时画布会慢半拍，只盖列表那一块会露出一条亮线 */
-.night { position: fixed; z-index: 1; inset: 0; width: 100%; height: 100%; pointer-events: none; }
-/* 黑暗由 .night 盖上去，被照亮的地方露出这张微微发黄绿的纸 */
+.cover { position: fixed; z-index: 1; inset: 0; width: 100%; height: 100%; pointer-events: none; }
+.dock { position: fixed; z-index: 1; inset: auto 0 0; height: 0; touch-action: pan-y; }
+.dock.grab { cursor: grabbing; }
+/* 关灯。黑暗由 .cover 盖上去，被照亮的地方露出这张微微发黄绿的纸 */
 :root.lights-off { background: #0f142b; color-scheme: dark; }
 .lights-off body { background: #eff6c6; }
 .lights-off .dash { background: #0f142b; color: #e9e4ff; }
 .lights-off .dash::after { background: none; }
 .lights-off .dash :is(.clock, .clock b) { color: #ebff68; }
 .lights-off .auto { --accent: #ebff68; }
-.lights-off .lamp::before { background: none; box-shadow: 0 0 0 1.5px currentColor; }
+.lights-off .egg::before { background: none !important; box-shadow: 0 0 0 1.5px currentColor; }
 .log ul li.got::marker { color: transparent; }
-.tale { position: fixed; z-index: 10; inset: auto 0 0; padding: 56px 20px max(26px, env(safe-area-inset-bottom)); background: linear-gradient(transparent, #0f142b 46%); color: #e9e4ff; text-align: center; text-wrap: balance; pointer-events: none; }
+/* 换电：整页是天，颜色由脚本按电量换。天亮以后字变深 */
+.air { position: fixed; z-index: -1; inset: 0; opacity: 0; }
+:root.swapping { --ink: #e8f0ff; --muted: #b6c5e3; --line: rgb(255 255 255 / 15%); --accent: #7fe6e0; }
+:root.swapping.sunny { --ink: #14213d; --muted: #2f4163; --line: rgb(20 33 61 / 16%); --accent: #00565c; }
+.swapping .dash { background: var(--air); transition: color .6s; }
+.swapping .dash::after { background: none; }
+:root.swapping.swapped { --ink: #fff; --muted: #fff; --accent: #fff; }
+.swapping.swapped .dash { background: #1f6bb8; transition: background .6s, color .6s; }
+.packing.packed .dash { background: #ff9a5e; }
+.packed .dash :is(.clock, .auto, .egg) { color: var(--ink); }
+.packed .dash::after { background: none; }
+.drive { --say: #0b2f57; --go: #14213d; --go-ink: #fff; --paper: #17497f; --paper-ink: #eef7ff; --paper-go: #fff; --paper-go-ink: #14213d; }
+.drive[data-skin="onvo"] { --say: #5f1004; --go: #a01c08; --paper: #a01c08; --paper-ink: #fff0e0; --paper-go-ink: #8a1806; }
+.drive[data-skin="firefly"] { --say: #e9e4ff; --go: #ebff68; --go-ink: #16224a; --paper: #16224a; --paper-ink: #e9e4ff; --paper-go: #ebff68; --paper-go-ink: #16224a; }
+.tale { position: fixed; z-index: 10; inset: auto 0 0; padding: 56px 20px max(26px, env(safe-area-inset-bottom)); background: linear-gradient(transparent, #0f142b 46%); color: var(--say); text-align: center; text-wrap: balance; pointer-events: none; }
 .tale .end { display: none; }
 .tale.done { inset: auto 0 16%; padding-block: 0; background: none; }
+:is([data-skin="nio"], [data-skin="onvo"]) .tale.done { bottom: 7%; }
 .tale.done p:first-child { font-size: 18px; font-weight: 600; }
 .tale.done .end { display: flex; flex-wrap: wrap; justify-content: center; gap: 12px 20px; margin-top: 20px; pointer-events: auto; }
-.tale .btn { border: 0; background: #ebff68; color: #16224a; cursor: pointer; }
+.tale .btn { border: 0; background: var(--go); color: var(--go-ink); cursor: pointer; }
 .tale .btn.plain { padding-inline: 8px; background: none; color: inherit; text-decoration: underline; text-underline-offset: 4px; }
-.paper { max-width: min(92vw, 900px); padding: 20px; border: 0; border-radius: 24px; background: #16224a; color: #e9e4ff; text-align: center; }
+.paper { max-width: min(92vw, 900px); padding: 20px; border: 0; border-radius: 24px; background: var(--paper); color: var(--paper-ink); text-align: center; }
 .paper::backdrop { background: rgb(5 8 24 / 72%); }
 .paper div { display: grid; place-items: center; }
 /* 先是画布，存好后换成图片 */
@@ -61,18 +78,18 @@
 .paper .size + div > * { max-height: min(62svh, 520px); }
 .size button { min-width: 44px; min-height: 44px; padding: 0; border: 0; background: none; color: inherit; font: 500 15px var(--text); cursor: pointer; }
 .size button:is(:hover, [aria-pressed="true"]) { text-decoration: underline; text-decoration-thickness: 2px; text-underline-offset: 7px; }
-.size button[aria-pressed="true"] { color: #ebff68; font-weight: 600; }
+.size button[aria-pressed="true"] { color: var(--paper-go); font-weight: 600; }
 .nth:empty { display: none; }
 .nth { font-weight: 600; }
 .paper .hold { display: none; font-size: 14px; }
-.paper :focus-visible { outline-color: #e9e4ff; }
-.paper .btn { border: 0; background: #ebff68; color: #16224a; cursor: pointer; }
+.paper :focus-visible { outline-color: var(--paper-ink); }
+.paper .btn { border: 0; background: var(--paper-go); color: var(--paper-go-ink); cursor: pointer; }
 /* 原图还没存好 */
 .paper a:not([href]) { opacity: .5; }
 .paper .btn.plain { background: none; color: inherit; text-decoration: underline; text-underline-offset: 4px; }
 @media (hover: none) { .paper .hold { display: block; margin-top: 8px; } }
 @media (prefers-reduced-motion: no-preference) {
-  .lamp[aria-pressed="false"]::before { animation: firefly 2.8s ease-in-out infinite; }
+  [data-skin="firefly"] .egg[aria-pressed="false"]::before { animation: firefly 2.8s ease-in-out infinite; }
   @keyframes firefly { 0%, 55%, 100% { box-shadow: 0 0 0 1.5px var(--ink), 0 0 0 1.5px transparent; } 25% { background: #ebff68; box-shadow: 0 0 0 1.5px var(--ink), 0 0 12px 5px #d9f23c; } }
   .tale:not([hidden]) { animation: rise .8s .5s both; }
   @keyframes rise { from { opacity: 0; transform: translateY(8px); } }

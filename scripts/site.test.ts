@@ -207,8 +207,11 @@ test("更新页每个版本都写明发布时刻，顶上的公路按它画天�
 });
 
 test("更新页的公路：一天里每个时刻都有天色，月亮和当天的月相一致，两种语言的字对应", () => {
-  type Drive = { say: Record<string, string | ((...values: number[]) => string)>; palette: (skin: string, hour: number) => number[][]; moonAt: (time: number) => number; paperSize: (phone: boolean, screen: { width: number; height: number }, ratio: number) => { w: number; h: number; ratio: number } };
-  const load = (english: boolean): Drive => runInNewContext(`${read("site/drive.js")}\n;drive`, { root: { classList: { add() {} } }, english });
+  type Words = Record<string, string | ((...values: number[]) => string) | Record<string, string>>;
+  type Drive = { say: Words; eggs: Record<string, (page: object) => { name: string; words: Words; gauge: string }>; palette: (skin: string, hour: number) => number[][]; moonAt: (time: number) => number; paperSize: (phone: boolean, screen: { width: number; height: number }, ratio: number) => { w: number; h: number; ratio: number } };
+  const load = (english: boolean): Drive => runInNewContext(`${["drive", "egg-nio", "egg-onvo", "egg-firefly"].map(name => read(`site/${name}.js`)).join("\n")}\n;drive`, { root: { classList: { add() {} }, addEventListener() {} }, english, addEventListener() {}, document: { createElement: blank } });
+  // 画布在这里画不出来，只看字
+  const blank = (): object => ({ addEventListener() {}, setAttribute() {}, getContext: () => ({ createRadialGradient: () => ({ addColorStop() {} }), fillRect() {} }) });
   const { palette, moonAt, paperSize, say: chinese } = load(false), { say: english } = load(true);
   for (const skin of ["nio", "onvo", "firefly"]) for (let hour = 0; hour < 24; hour += .25) {
     const colors = palette(skin, hour);
@@ -224,8 +227,19 @@ test("更新页的公路：一天里每个时刻都有天色，月亮和当天�
   assert.equal(pixels(true, { width: 852, height: 393 }, 3), "2160x4683");
   assert.equal(pixels(false, { width: 2560, height: 1440 }, 2), "5120x2880");
   assert.equal(pixels(false, { width: 820, height: 1180 }, 2), "2668x3840");
-  assert.deepEqual(Object.keys(english).sort(), Object.keys(chinese).sort());
-  for (const [key, word] of Object.entries(english)) assert.doesNotMatch(typeof word === "function" ? word(2027, 0, 1) : word, /[\u3000-\u9fff\uff00-\uffef]/, key);
+  const same = (english: Words, chinese: Words) => {
+    assert.deepEqual(Object.keys(english).sort(), Object.keys(chinese).sort());
+    for (const [key, word] of Object.entries(english)) assert.doesNotMatch(typeof word === "function" ? word(2027, 0, 1) : typeof word === "string" ? word : Object.values(word).join(), /[\u3000-\u9fff\uff00-\uffef]/, key);
+  };
+  same(english, chinese);
+  // 三个彩蛋各有自己的字、按钮和计数的名字，名字要和接收函数里的一样
+  const ready = (drive: Drive) => Object.entries(drive.eggs).map(([skin, make]) => [skin, make({ items: [], dash: {}, still: {}, ended() {} })] as const);
+  const [here, there] = [load(false), load(true)].map(ready);
+  assert.deepEqual(here.map(([skin]) => skin), ["nio", "onvo", "firefly"]);
+  here.forEach(([, egg], i) => same(there[i]![1].words, egg.words));
+  for (const word of ["go", "back"]) assert.deepEqual(Object.keys(chinese[word]!), here.map(([skin]) => skin));
+  assert.ok(read("deploy/edgeone/feedback.js").includes(`const EGGS = [${["fireflies", "swaps", "packs"].map(name => `'${name}'`).join(", ")}]`));
+  assert.deepEqual(here.map(([, egg]) => egg.name).sort(), ["fireflies", "packs", "swaps"]);
 });
 
 test("宣传片点了才下载，可以边下边播", () => {
@@ -262,20 +276,20 @@ test("发布时共用文件的名字带内容版本，旧页面要的旧文件�
     git("commit", "-qm", out, "--allow-empty");
     cpSync(join(dir, "site"), join(dir, out), { recursive: true });
     execFileSync(process.execPath, [new URL("stamp-site.mjs", import.meta.url).pathname, out], { cwd: dir });
-    return [...pages.keys()].map(name => [...readFileSync(join(dir, out, name), "utf8").matchAll(/="((?:\.\.\/)?(?:site|desk|drive)\.[^"]+)"/g)].map(([, file]) => posix.join(posix.dirname(name), file!)));
+    return [...pages.keys()].map(name => [...readFileSync(join(dir, out, name), "utf8").matchAll(/="((?:\.\.\/)?(?:site|desk|drive|egg-\w+)\.[^"]+)"/g)].map(([, file]) => posix.join(posix.dirname(name), file!)));
   };
   const content = (out: string, file: string) => readFileSync(join(dir, out, file), "utf8");
   try {
     cpSync(new URL("../site", import.meta.url), join(dir, "site"), { recursive: true, filter: file => !/\.(mp4|webp)$/.test(file) });
     git("init", "-q");
     const first = release("first");
-    // 首屏桌面的两个文件只有主页有，公路的两个只有更新页有，中英文页用的是同一份
+    // 首屏桌面的两个文件只有主页有，公路的两个和三个彩蛋只有更新页有，中英文页用的是同一份
     [...pages.keys()].forEach((name, i) => {
       const more = name.endsWith("index.html") ? "desk" : name.endsWith("updates.html") ? "drive" : "", css = more && ` ${more}\\.\\w{8}\\.css`;
-      assert.match(first[i]!.join(" "), new RegExp(`^site\\.\\w{8}\\.css${css} site\\.\\w{8}\\.js${css.replace(/css$/, "js")}$`), name);
+      assert.match(first[i]!.join(" "), new RegExp(`^site\\.\\w{8}\\.css${css} site\\.\\w{8}\\.js${css.replace(/css$/, "js")}${more === "drive" ? " egg-nio\\.\\w{8}\\.js egg-onvo\\.\\w{8}\\.js egg-firefly\\.\\w{8}\\.js" : ""}$`), name);
     });
     const used = [...new Set(first.flat())];
-    assert.equal(used.length, 6);
+    assert.equal(used.length, 9);
     assert.deepEqual(release("same"), first, "内容不变，名字就不变");
 
     appendFileSync(join(dir, "site/site.css"), ".nav { display: contents; }\n");
@@ -445,14 +459,14 @@ test("截图最多三张，只收 JPEG，传不上去时照样收下文字", asy
   assert.equal((await submit({ text: "看图", shots: Array(5).fill("/9j/AAA=") })).calls.filter(call => call.method === "PUT").length, 3);
 });
 
-test("收齐萤火虫的人一位一位往上数，同时到的不会重号", async () => {
-  const load = (start: object) => {
+test("看完彩蛋的人一位一位往上数，同时到的不会重号，三个彩蛋分开数", async () => {
+  const load = (start: object, name = "fireflies") => {
     let run!: (event: object) => void, file = JSON.stringify(start), version = 1, rush = 0;
     runInNewContext(read("deploy/edgeone/feedback.js"), {
       Response, atob, btoa, console: { error() {} }, env: { githubToken: "test-token" },
       addEventListener: (_: string, listen: typeof run) => { run = listen; },
       async fetch(url: string, { method, body }: { method: string; body?: string }) {
-        if (method === "GET") { assert.ok(url.endsWith("/contents/fireflies.json?ref=count")); return Response.json({ sha: String(version), content: btoa(file).replace(/.{8}/g, "$&\n") }); }
+        if (method === "GET") { assert.ok(url.endsWith(`/contents/${name}.json?ref=count`), url); return Response.json({ sha: String(version), content: btoa(file).replace(/.{8}/g, "$&\n") }); }
         const sent = JSON.parse(body!); assert.equal(sent.branch, "count");
         // 读完以后有别人先写了
         if (rush-- > 0) { file = JSON.stringify({ ...JSON.parse(file), total: JSON.parse(file).total + 1 }); version++; }
@@ -460,9 +474,9 @@ test("收齐萤火虫的人一位一位往上数，同时到的不会重号", as
         file = atob(sent.content); version++; return Response.json({});
       },
     });
-    return async ({ origin = "https://niomate.net", method = "POST", others = 0 } = {}) => {
+    return async ({ origin = "https://niomate.net", method = "POST", others = 0, of = name === "fireflies" ? "" : `?of=${name}` } = {}) => {
       rush = others;
-      const response: Response = await new Promise(done => run({ request: new Request("https://niomate.net/api/fireflies", { method, headers: { origin } }), respondWith: done }));
+      const response: Response = await new Promise(done => run({ request: new Request(`https://niomate.net/api/fireflies${of}`, { method, headers: { origin } }), respondWith: done }));
       return [response.status, (await response.json() as { total?: number }).total];
     };
   };
@@ -471,8 +485,9 @@ test("收齐萤火虫的人一位一位往上数，同时到的不会重号", as
   assert.deepEqual([await arrive({ origin: "https://a.test" }), await arrive({ method: "GET" }), await arrive({ others: 9 }), await arrive()], [[403, undefined], [403, undefined], [502, undefined], [200, 11]]);
   const hour = Math.floor(Date.now() / 3600e3);
   assert.deepEqual([await load({ total: 900, hour, recent: 200 })(), await load({ total: 900, hour: hour - 1, recent: 200 })()], [[429, undefined], [200, 901]]);
-  for (const path of ["feedback", "fireflies"]) assert.ok(read("deploy/edgeone/README.md").includes(`/api/${path}`));
-  assert.ok(read("site/drive.js").includes("fetch('https://niomate.net/api/fireflies', { method: 'POST' })"));
+  for (const name of ["swaps", "packs"]) { const arrive = load({ total: 7 }, name); assert.deepEqual([await arrive(), await arrive({ of: "?of=x/../fireflies" }), await arrive({ of: "?of=" })], [[200, 8], [403, undefined], [403, undefined]]); }
+  for (const path of ["feedback", "fireflies", "fireflies?of=swaps", "fireflies?of=packs"]) assert.ok(read("deploy/edgeone/README.md").includes(`/api/${path}`));
+  assert.ok(read("site/drive.js").includes("fetch(`https://niomate.net/api/fireflies${name === 'fireflies' ? '' : `?of=${name}`}`, { method: 'POST' })"));
 });
 
 test("空的、自动填表的、别的网站发来的和一小时内太多的反馈都不收", async () => {

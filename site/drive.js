@@ -1,18 +1,18 @@
 // 更新页的公路，中英文更新页共用。往下滚就沿着路往回开：每个版本一块路牌，天色是它发布时的天色。
 // 版本、时刻和条数都从页面的列表里读，发新版时只改列表，不用改这里
+// 每个品牌藏了一个彩蛋：看一条更新收一样东西，收齐了有结尾和壁纸。各在一个 egg-*.js 里，按下才加载，地址写在页面引用这个文件的那一行
 root.classList.add('drive');
 const drive = (() => {
+const files = globalThis.document?.currentScript?.dataset, eggs = {};
 const say = english ? {
   auto: 'Drive', stop: 'Stop', taken: 'You took over',
-  off: 'Lights off', on: 'Lights on', light: 'Firefly light',
-  tale: 'Che Yin, a poor scholar in 4th-century China, read at night by a bag of fireflies. His surname is also the word for “car”.',
-  end: total => `That’s all ${total}. You’d know these six lights anywhere.`, keep: 'Get the wallpaper', save: 'Download in 4K', shut: 'Close', hold: 'You can also touch and hold the picture to save it.', file: 'firefly-night.png', pocket: 'firefly-night-phone.png', nth: n => `You’re number ${n.toLocaleString('en')} to gather them all.`, size: 'Wallpaper size', phone: 'Phone', computer: 'Computer', tablet: 'Tablet', picture: 'A road at night with fireflies, and six round lights in the sky',
+  go: { nio: 'Swap', onvo: 'Load up', firefly: 'Lights off' }, back: { nio: 'Cancel', onvo: 'Unload', firefly: 'Lights on' },
+  keep: 'Get the wallpaper', save: 'Download in 4K', shut: 'Close', hold: 'You can also touch and hold the picture to save it.', size: 'Wallpaper size', phone: 'Phone', computer: 'Computer', tablet: 'Tablet',
   date: (y, m, d) => `${d} ${['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec'][m]}<span class="year"> ${y}</span> `,
 } : {
   auto: '帮我开', stop: '停下', taken: '你已接管',
-  off: '关灯', on: '开灯', light: '萤光',
-  tale: '晋朝的车胤把萤火虫装进袋子，夜里照着读书。他还真姓车。',
-  end: total => `${total} 条都看完了。这六盏灯，你应该认得。`, keep: '领一张壁纸', save: '下载 4K 原图', shut: '关闭', hold: '也可以长按图片保存。', file: '萤火虫夜路.png', pocket: '萤火虫夜路 手机.png', nth: n => `你是第 ${n.toLocaleString('en')} 位收齐萤火虫的人。`, size: '壁纸尺寸', phone: '手机', computer: '电脑', tablet: '平板', picture: '夜里的公路和萤火虫，天上有六盏圆灯',
+  go: { nio: '换电', onvo: '装车', firefly: '关灯' }, back: { nio: '不换了', onvo: '不装了', firefly: '开灯' },
+  keep: '领一张壁纸', save: '下载 4K 原图', shut: '关闭', hold: '也可以长按图片保存。', size: '壁纸尺寸', phone: '手机', computer: '电脑', tablet: '平板',
   date: (y, m, d) => `<span class="year">${y} 年 </span>${m + 1} 月 ${d} 日 `,
 };
 const TAU = Math.PI * 2, clamp = (v, a = 0, b = 1) => Math.min(b, Math.max(a, v)), mix = (a, b, t) => a + (b - a) * t, ease = t => (t = clamp(t), t * t * (3 - 2 * t));
@@ -92,7 +92,7 @@ const disc = (c, x, y, r) => { c.beginPath(); c.arc(x, y, r, 0, TAU); c.fill(); 
 
 // 画一帧。at 是车开到哪里，hour 是几点，colors 是这一刻的天色，dark 是天有多黑，size 决定景物多大，clear 以上留给文字
 const BACK = 118;
-const scene = (c, { w, h, horizon, clear = 0, size: F, at, hour, colors, dark, skin, signs = [], big = 1, fine = 1, moon, party = 0, t = 0 }) => {
+const scene = (c, { w, h, horizon, clear = 0, size: F, at, hour, colors, dark, skin, signs = [], big = 1, fine = 1, moon, party = 0, t = 0, bare }) => {
   const [s0, s1, s2, s3, light, far0, far1, hill0, hill1, road0, road1] = colors, set = paint[skin], room = Math.min(horizon - clear, F * 1.1);
   const eye = at - BACK, cx = mix(way(at), way(eye), .2), turn = (way(at + 110) - cx) / (BACK + 110) * .5;
   const bumps = [0, .2, .4, .6, .8, 1].map(part => { const z = mix(eye + 30, at, part); return ground(way(z), z); }), cy = Math.max(...bumps) * .7 + bumps[5] * .3 + 23;
@@ -163,7 +163,7 @@ const scene = (c, { w, h, horizon, clear = 0, size: F, at, hour, colors, dark, s
     const z = (n + hash(n)) * 8, d = z - eye, x0 = way(z) + (hash(n + .3) < .5 ? -1 : 1) * (9 + 62 * hash(n + .6) ** 1.6) + Math.sin(t * .6 + n) * 3, x = X(x0, d), y = Y(ground(x0, z) + 2 + 11 * hash(n + .8) ** 1.5 + Math.sin(t * .9 + n * 2.1) * 1.2, d);
     if (x > -99 && x < w + 99 && seen(x, y, d)) { const pulse = .35 + .65 * Math.max(0, Math.sin(t * 1.7 + hash(n + .1) * TAU)) ** 2; glow(c, LIME, x, y, Math.max(5, 4.6 * F / d), (.3 + .7 * dark) * pulse); c.fillStyle = css([235, 255, 110], .4 + .6 * pulse); disc(c, x, y, clamp(.45 * F / d, .9, F * .008)); }
   }
-  car({ ...look, at, d: BACK, s: F / BACK });
+  if (!bare) car({ ...look, at, d: BACK, s: F / BACK });
 };
 
 // 路边的东西，每样知道自己在哪、怎么画
@@ -216,76 +216,21 @@ const fireworks = (c, w, horizon, room, F, colors, party, t) => {
   }
 };
 
-// 关灯，只有萤火虫配色有：整页变黑，每条更新前面的圆点变成一只萤火虫飞起来，跟着鼠标或手指，靠它们的光看更新。
-// 看过的越多，跟着的越多，光就越亮。全部收齐后排成车头的六个圆灯
-const GLOOM = [9, 13, 38];
-// 车头的灯：左右各三个圆环，上面两个、下面一个。位置以圆环半径为单位，wink 是左边三个睁开多少
-const lamps = [-1, 1].flatMap(side => [[-1.5, 0], [1.5, 0], [0, 2.45]].map(([x, y]) => ({ x: side * 6.2 + x, y, side })));
-const shine = (c, x, y, unit, power, wink = 1) => {
-  c.globalCompositeOperation = 'lighter';
-  for (const lamp of lamps) for (const [width, alpha] of [[1.1, .03], [.85, .035], [.64, .045], [.46, .06], [.32, .09], [.2, .18], [.1, .9]]) { c.strokeStyle = css([236, 255, 120], alpha * power); c.lineWidth = unit * width; c.beginPath(); c.ellipse(x + lamp.x * unit, y + lamp.y * unit, unit, unit * (lamp.side < 0 ? wink : 1), 0, 0, TAU); c.stroke(); }
-  c.globalCompositeOperation = 'source-over';
-};
-const swarm = (items, dash, still, onEnd) => {
-  const view = Object.assign(document.createElement('canvas'), { className: 'night' }), c = view.getContext('2d'), aim = { x: 0, y: 0, until: 0 }, total = items.length;
-  const hole = Object.assign(document.createElement('canvas'), { width: 128, height: 128 }), g = hole.getContext('2d'), fade = g.createRadialGradient(64, 64, 0, 64, 64, 64);
-  for (let at = 0; at <= 1; at += .1) fade.addColorStop(at, css([0, 0, 0], .62 * (Math.exp(-3.4 * at * at) - Math.exp(-3.4)) / (1 - Math.exp(-3.4))));
-  g.fillStyle = fade; g.fillRect(0, 0, 128, 128); view.setAttribute('aria-hidden', 'true');
-  let bugs = [], on = false, gloom = 0, ended = 0, spread = 1, w = 0, h = 0;
-  const fit = () => { const ratio = Math.min(devicePixelRatio, 2); if (w === innerWidth && h === innerHeight) return; w = innerWidth; h = innerHeight; view.width = w * ratio; view.height = h * ratio; c.setTransform(ratio, 0, 0, ratio, 0, 0); };
-  // 鼠标在哪光就在哪；手指会挡住字，所以停在手指上方一点。没有人碰时停在正文中间
-  const point = (x, y, hold) => { aim.x = x; aim.y = y; aim.until = performance.now() + hold; };
-  addEventListener('pointermove', e => { if (e.pointerType === 'mouse') point(e.clientX, e.clientY, 9e5); }, { passive: true });
-  root.addEventListener('mouseleave', () => { aim.until = 0; });
-  for (const name of ['touchstart', 'touchmove']) addEventListener(name, e => point(mix(e.touches[0].clientX, w / 2, .5), e.touches[0].clientY - 110, 900), { passive: true });
-  return {
-    get on() { return on; }, get busy() { return on || gloom > .01; }, get count() { return bugs.length; }, get ended() { return ended > 0; }, total,
-    flip(to) {
-      on = to; ended = 0; spread = 1; aim.until = 0;
-      if (on) { bugs = []; fit(); document.body.append(view); } else for (const { item } of items) item.classList.remove('got');
+// 彩蛋共用：盖在正文上面的画布、刚看到的几条、有没有滚到底。top 是读数那一栏现在的下沿，pin 是它停住以后的；横着拿的手机它不停住，就是 0。画布不接鼠标和手指，底下的 dock 挡住被盖住的链接，页面照样能滚
+const stage = (items, dash) => {
+  const view = Object.assign(document.createElement('canvas'), { className: 'cover' }), dock = Object.assign(document.createElement('div'), { className: 'dock' }); view.setAttribute('aria-hidden', 'true');
+  const on = {
+    c: view.getContext('2d'), dock, w: 0, h: 0, top: 0, pin: 0,
+    fit() {
+      on.top = Math.max(0, dash.getBoundingClientRect().bottom); if (on.w === innerWidth && on.h === innerHeight) return;
+      const ratio = Math.min(devicePixelRatio, 2); on.w = innerWidth; on.h = innerHeight; const { position, top } = getComputedStyle(dash); on.pin = position === 'sticky' ? parseFloat(top) + dash.offsetHeight : 0; view.width = on.w * ratio; view.height = on.h * ratio; on.c.setTransform(ratio, 0, 0, ratio, 0, 0);
     },
-    draw(dt, now) {
-      if (!this.busy) return view.remove();
-      const t = now / 1000, step = dt / 1000, top = dash.getBoundingClientRect().bottom, free = now > aim.until, calm = still.matches;
-      gloom = calm ? +on : clamp(gloom + step * (on ? 1.8 : -1.5)); fit();
-      // 到了看得见的地方就飞起来，同一屏的一只接一只
-      let wait = 0;
-      if (on && gloom > .6) for (const mark of items) if (!mark.item.classList.contains('got') && mark.y - scrollY < top + (h - top) * .86) {
-        mark.item.classList.add('got'); const n = bugs.length;
-        bugs.push({ mark, n, x: mark.x, y: Math.max(top - 20, mark.y - scrollY), vx: 0, vy: 0, born: t + (calm ? -9 : .1 + .11 * wait++), pull: 5 + 9 * hash(n + .2), spin: (hash(n + .4) - .5) * .9, beat: 1.1 + hash(n + .6) * 1.3 });
-      }
-      const size = Math.min(54 + 27 * Math.sqrt(bugs.length), w * .4, (h - top) * .46), rest = { x: Math.min(w * .5, 560), y: top + (h - top) * .45 }, goal = free ? rest : { x: aim.x, y: Math.max(top + 24, aim.y) };
-      // 全部收齐、都飞起来以后，排成车灯。往回滚一截就散开接着照路
-      const all = bugs.length === total && bugs.every(bug => t > bug.born + 1.2), low = scrollY > document.documentElement.scrollHeight - h - 160;
-      if (on && all && low) { if (!ended) { ended = t; onEnd(true); } } else if (ended && !low) { ended = 0; onEnd(false); }
-      const unit = Math.min(25, w * .045), face = { x: w / 2, y: top + (h - top) * .36 }, blink = ended ? (t - ended - 2.4) % 5.2 : -1, squint = blink > 0 && blink < .5 ? Math.abs(blink / .25 - 1) : 1;
-      c.clearRect(0, 0, w, h); c.globalAlpha = gloom * .97; c.fillStyle = css(GLOOM); c.fillRect(0, 0, w, h); c.globalAlpha = 1;
-      for (const bug of bugs) {
-        const awake = clamp((t - bug.born) / .5), away = t > bug.born + .7, home = bug.mark.y - scrollY; let x, y;
-        if (!on) { x = bug.mark.x; y = home > top && home < h ? home : home < top ? -60 : h + 60; }
-        else if (ended) { const lamp = lamps[bug.n % 6], turn = Math.floor(bug.n / 6) / Math.ceil((total - bug.n % 6) / 6) * TAU + t * .5; x = face.x + unit * (lamp.x + Math.cos(turn)); y = face.y + unit * (lamp.y + Math.sin(turn) * (lamp.side < 0 ? Math.max(.06, squint) : 1)); }
-        else if (away) { const turn = bug.n * 2.399 + t * bug.spin, far = size * Math.sqrt((bug.n + .5) / bugs.length) * (1 + .16 * Math.sin(t * bug.beat + bug.n)); x = goal.x + Math.cos(turn) * far; y = goal.y + Math.sin(turn) * far * .8; }
-        else { x = bug.mark.x; y = home; }
-        if (calm || ended && t > ended + 1.3) { bug.x = x; bug.y = y; bug.vx = bug.vy = 0; }
-        else if (on && !away) { bug.x = x + Math.sin(t * 9 + bug.n) * awake; bug.y = Math.max(top - 20, y) - ease((t - bug.born) / .7) * 7; }
-        else {
-          const pull = ended ? 26 : on ? bug.pull : 30, drag = 2 * Math.sqrt(pull) * (ended || !on ? .95 : .62), tug = Math.min(1, 620 / Math.max(1, Math.hypot(x - bug.x, y - bug.y)));
-          bug.vx += ((x - bug.x) * pull * tug - bug.vx * drag + Math.sin(t * 3.1 + bug.n * 1.7) * 60) * step; bug.vy += ((y - bug.y) * pull * tug - bug.vy * drag + Math.cos(t * 2.7 + bug.n * 2.3) * 60) * step;
-          bug.x += bug.vx * step; bug.y += bug.vy * step;
-        }
-        bug.a = awake * gloom * (ended ? .9 : .5 + .5 * Math.sin(t * bug.beat * 1.6 + bug.n * 1.9) ** 2);
-      }
-      // 一开始几只照一小片，越多照得越开
-      spread = mix(spread, ended ? 0 : 1, 1 - Math.exp(-step * 4));
-      const light = 104 + size * .42;
-      c.globalCompositeOperation = 'destination-out';
-      for (const { x, y, a } of bugs) { const r = light * (.86 + .14 * a); c.globalAlpha = clamp((a + .45) * spread); c.drawImage(hole, x - r, y - r, r * 2, r * 2); }
-      c.globalCompositeOperation = 'source-over'; c.globalAlpha = 1;
-      for (const { x, y, a } of bugs) { glow(c, LIME, x, y, mix(unit * .7, 17, spread), a * mix(.6, 1, spread)); c.fillStyle = css([248, 255, 200], clamp(a + .2)); disc(c, x, y, mix(unit * .1, 2, spread)); }
-      // 排好以后灯亮起来
-      if (ended) shine(c, face.x, face.y, unit, ease((t - ended - 1.3) / .7), Math.max(.06, squint));
-    },
+    open() { on.fit(); document.body.append(view, dock); }, close() { view.remove(); dock.remove(); },
+    fresh(share) { return items.filter(mark => !mark.item.classList.contains('got') && mark.y - scrollY < on.top + (on.h - on.top) * share).map(mark => { mark.item.classList.add('got'); return mark; }); },
+    forget() { for (const { item } of items) item.classList.remove('got'); },
+    get low() { return scrollY > document.documentElement.scrollHeight - on.h - 160; },
   };
+  return on;
 };
 
 // —— 接到页面上 ——
@@ -293,7 +238,7 @@ const swarm = (items, dash, still, onEnd) => {
 const moonAt = time => (((time - Date.UTC(2027, 0, 7, 20, 24)) / 864e5 / 29.530588853) % 1 + 1) % 1;
 const beijing = time => new Date(time + 288e5), hourOf = time => (time + 288e5) / 36e5 % 24;
 
-// 壁纸：夜里的公路，天上是六盏灯，比例正好是这台设备的屏幕，大小至少 4K。在电脑和平板上还可以领手机的，用常见的手机比例
+// 壁纸的比例正好是这台设备的屏幕，大小至少 4K。在电脑和平板上还可以领手机的，用常见的手机比例
 const handheld = ({ width, height }) => Math.min(width, height) < 600;
 // 长边至少 3840、短边至少 2160，屏幕更大就照屏幕。再大手机浏览器画不出来
 const paperSize = (phone, screen, ratio) => {
@@ -302,19 +247,11 @@ const paperSize = (phone, screen, ratio) => {
   const [w, h] = phone ? sides.sort((a, b) => a - b) : sides;
   return { w, h, ratio: Math.min(Math.max(own ? ratio : 0, 3840 / Math.max(w, h), 2160 / Math.min(w, h)), Math.sqrt(15e6 / w / h)) };
 };
-const wallpaper = (phone, at, time) => {
-  const { w, h, ratio } = paperSize(phone, screen, devicePixelRatio), view = Object.assign(document.createElement('canvas'), { width: Math.round(w * ratio), height: Math.round(h * ratio) }), c = view.getContext('2d'), tall = h > w, unit = Math.min(w * .046, h * .03), face = h * (phone ? .385 : tall ? .4 : .3);
-  // 手机的路固定用挑好的一段：从左下角进来连着两个缓弯。锁屏的时间在最上面，灯排在它下面
+const wallpaper = (phone, at, draw) => {
+  const { w, h, ratio } = paperSize(phone, screen, devicePixelRatio), view = Object.assign(document.createElement('canvas'), { width: Math.round(w * ratio), height: Math.round(h * ratio) }), c = view.getContext('2d'), tall = h > w;
+  // 手机的路固定用挑好的一段：从左下角进来连着两个缓弯。锁屏的时间在最上面，主角排在它下面
   const look = phone ? { horizon: h * .63, size: Math.min(w * 1.4, h * .645), fine: 5, at: 2585 } : { horizon: h * (tall ? .64 : .62), size: tall ? w * 1.2 : h * .95, fine: 3, at };
-  c.scale(ratio, ratio);
-  scene(c, { w, h, clear: h * .2, hour: 3.4, colors: looks.firefly.night.map(toRgb), dark: 1, skin: 'firefly', moon: tall ? 0 : moonAt(time), t: 3.4, ...look });
-  // 壁纸会放大了看，光晕用渐变画，不像动画里那样一圈一圈叠
-  c.globalCompositeOperation = 'lighter';
-  for (const lamp of lamps) {
-    const x = w / 2 + lamp.x * unit, y = face + lamp.y * unit, r = unit * 1.7, halo = c.createRadialGradient(x, y, 0, x, y, r);
-    for (let k = -14; k <= 14; k++) halo.addColorStop((20 + k) / 34, css([236, 255, 120], .5 * Math.exp(-Math.abs(k) / 3.4) * (1 - Math.abs(k) / 14)));
-    c.fillStyle = halo; c.fillRect(x - r, y - r, r * 2, r * 2); c.strokeStyle = css([236, 255, 120], .9); c.lineWidth = unit * .1; c.beginPath(); c.arc(x, y, unit, 0, TAU); c.stroke();
-  }
+  c.scale(ratio, ratio); draw(c, { w, h, tall, phone, look: { w, h, clear: h * .2, t: 3.4, moon: 0, ...look } });
   return view;
 };
 
@@ -322,10 +259,10 @@ const start = () => {
   const head = document.querySelector('.top'), log = document.querySelector('.log'), still = matchMedia('(prefers-reduced-motion: reduce)');
   const view = Object.assign(document.createElement('canvas'), { className: 'view' }), c = view.getContext('2d');
   view.setAttribute('aria-hidden', 'true'); head.prepend(view);
-  const dash = Object.assign(document.createElement('div'), { className: 'dash', innerHTML: `<div class="wrap"><p class="roll" aria-hidden="true">v${['', '.', '', '.', ''].map(dot => dot || `<b><i>${[...'0123456789'].join('<br>')}</i></b>`.repeat(2)).join('')}</p><p class="clock" aria-hidden="true"></p><button type="button" class="auto" aria-pressed="false">${say.auto}</button><button type="button" class="lamp" aria-pressed="false">${say.off}</button></div>` });
-  const tale = Object.assign(document.createElement('div'), { className: 'tale', hidden: true, innerHTML: `<p role="status"></p><p class="end"><button type="button" class="btn">${say.keep}</button><button type="button" class="btn plain">${say.on}</button></p>` });
+  const dash = Object.assign(document.createElement('div'), { className: 'dash', innerHTML: `<div class="wrap"><p class="roll" aria-hidden="true">v${['', '.', '', '.', ''].map(dot => dot || `<b><i>${[...'0123456789'].join('<br>')}</i></b>`.repeat(2)).join('')}</p><p class="clock" aria-hidden="true"></p><button type="button" class="auto" aria-pressed="false">${say.auto}</button><button type="button" class="egg" aria-pressed="false"></button></div>` });
+  const tale = Object.assign(document.createElement('div'), { className: 'tale', hidden: true, innerHTML: `<p role="status"></p><p class="end"><button type="button" class="btn">${say.keep}</button><button type="button" class="btn plain"></button></p>` });
   head.after(dash, tale);
-  const clock = dash.querySelector('.clock'), slots = [...dash.querySelectorAll('.roll b')], auto = dash.querySelector('.auto'), lamp = dash.querySelector('.lamp');
+  const clock = dash.querySelector('.clock'), slots = [...dash.querySelectorAll('.roll b')], auto = dash.querySelector('.auto'), knob = dash.querySelector('.egg');
   const stops = [...log.children].map((item, i) => ({ item, text: item.querySelector('h3').firstChild.data.replace('v', ''), time: Date.parse(item.querySelector('time').dateTime), side: i % 2 ? -1 : 1 }));
   const items = [...log.querySelectorAll('ul li')].map(item => ({ item }));
 
@@ -363,27 +300,29 @@ const start = () => {
     const i = Math.max(0, stops.findLastIndex(stop => stop.y <= u + 1)), a = stops[i], b = stops[i + 1], part = b ? ease(((u - a.y) / (b.y - a.y) - .45) / .55) : 0, time = b ? mix(a.time, b.time, part) : a.time, version = (part > .9 ? b : a).text;
     // 隔了好几天的版本之间最多过一夜，不然天色会一直闪
     const gap = b ? (a.time - b.time) / 36e5 : 0, back = gap > 30 ? 24 + gap % 24 : gap, hour = ((hourOf(a.time) - back * part) % 24 + 24) % 24;
-    const want = flies.on ? looks.firefly.night : palette(skin, hour), deep = flies.on ? 1 : darkness(hour), pace = colors && !still.matches ? 1 - Math.exp(-dt / 200) : 1;
+    const own = egg?.on && egg.sky?.(), clockHour = own?.hour ?? hour, want = own?.colors ?? palette(skin, clockHour), deep = own?.dark ?? darkness(clockHour), pace = colors && !still.matches ? 1 - Math.exp(-dt / 200) : 1;
     colors = colors ? colors.map((color, k) => blend(color, want[k], pace)) : want; dark = mix(dark, deep, pace);
     const date = beijing(time), eve = Date.UTC(date.getUTCFullYear() + (date.getUTCMonth() > 5), 0, 1) - date.getTime(), party = Math.abs(eve) < 24e5 ? 1 - ease((Math.abs(eve) - 15e5) / 9e5) : 0;
 
     const hidden = clamp(scrollY, 0, full - pic), tuck = full > pic ? hidden / (full - pic) : 1, h = full - hidden, low = mix(Math.min(185, (full - text) * .58), pic * .48, tuck);
     c.save(); c.beginPath(); c.rect(0, hidden, w, h); c.clip(); c.translate(0, hidden);
-    scene(c, { w, h, horizon: h - low, clear: Math.max(0, text - hidden), size: low * 3, at: FROM + (u - stops[0].y) * PER, hour, colors: colors.map(toRgb), dark, skin, signs: stops, big: 1.18, moon: moonAt(time), party, t: now / 1000 });
+    scene(c, { w, h, horizon: h - low, clear: Math.max(0, text - hidden), size: low * 3, at: FROM + (u - stops[0].y) * PER + (own?.drive ?? 0), hour: clockHour, colors: colors.map(toRgb), dark, skin, signs: stops, big: 1.18, moon: moonAt(time), party, t: now / 1000 });
     c.restore();
     head.dataset.sky = colors[1][0] > .66 ? 'light' : 'dark';
 
-    flies.draw(dt, now);
-    const label = `${date.toISOString().slice(0, 10)}${Math.floor(hour * 60)}${version}${flies.on && flies.count}`;
+    if (egg?.busy) egg.draw(dt, now);
+    // 淡完就收走，不挡住底下的链接
+    if (egg && !egg.busy) egg.drop();
+    const gauge = egg?.on && egg.gauge, label = `${date.toISOString().slice(0, 10)}${Math.floor(hour * 60)}${version}${gauge}`;
     if (label !== shown && now - born > 120) {
       shown = label;
       const minute = Math.floor(hour * 60 + .01), digits = version.split('.').map(n => n.padStart(2)).join('');
-      clock.innerHTML = flies.on ? `${say.light} <b>${flies.count} / ${flies.total}</b>` : `${say.date(date.getUTCFullYear(), date.getUTCMonth(), date.getUTCDate())}<b>${String(minute / 60 | 0).padStart(2, '0')}:${String(minute % 60).padStart(2, '0')}</b>`;
+      clock.innerHTML = gauge || `${say.date(date.getUTCFullYear(), date.getUTCMonth(), date.getUTCDate())}<b>${String(minute / 60 | 0).padStart(2, '0')}:${String(minute % 60).padStart(2, '0')}</b>`;
       slots.forEach((slot, k) => { slot.classList.toggle('none', digits[k] === ' '); if (digits[k] !== ' ') slot.style.setProperty('--n', digits[k]); });
     }
     // 还在动就接着画；停下以后只有萤火虫和烟花要继续，半分钟没人动也停
     const settling = !shown || Math.abs(to - u) > .2 || Math.abs(want[0][0] - colors[0][0]) > .002 || Math.abs(deep - dark) > .004;
-    if (flies.busy && !still.matches || !still.matches && (settling || driving || (now - moved < 3e4 && (party > 0 || skin === 'firefly')))) wake();
+    if (egg?.busy && !egg.rest && !still.matches || !still.matches && (settling || driving || (now - moved < 3e4 && (party > 0 || skin === 'firefly')))) wake();
   };
   const wake = () => { running ||= requestAnimationFrame(frame); };
   const stir = () => { moved = performance.now(); wake(); };
@@ -404,43 +343,48 @@ const start = () => {
   auto.hidden = still.matches;
   for (const name of ['wheel', 'touchstart', 'keydown']) addEventListener(name, e => { if (!auto.contains(e.target) && performance.now() - off > 400) park(say.taken); }, { passive: true });
 
-  // 第几位收齐的。一台设备只数一次，只告诉服务器「又多一位」；数不到就不写。本地打开不数
-  let nth = 0, asked, waiting = true;
-  const rank = async () => {
-    try { nth = +localStorage.getItem('fireflies'); } catch {}
+  // 第几位收齐的，每个彩蛋分开数。一台设备只数一次，只告诉服务器「又多一位」；数不到就不写。本地打开不数
+  const rank = async egg => {
+    const { name } = egg; let nth = 0;
+    try { nth = +localStorage.getItem(name); } catch {}
     if (!nth && location.hostname === 'niomate.net') try {
-      const reply = await fetch('https://niomate.net/api/fireflies', { method: 'POST' }); if (reply.ok) nth = (await reply.json()).total;
-      localStorage.setItem('fireflies', nth);
+      const reply = await fetch(`https://niomate.net/api/fireflies${name === 'fireflies' ? '' : `?of=${name}`}`, { method: 'POST' }); if (reply.ok) nth = (await reply.json()).total;
+      localStorage.setItem(name, nth);
     } catch {}
-    waiting = false; tell();
+    egg.nth = nth; tell();
   };
   // 还没答复时先占一行，来了按钮才不会往下跳
-  const tell = () => { const line = document.querySelector('.paper .nth'); if (line) line.textContent = nth > 0 ? say.nth(nth) : waiting ? '\u00a0' : ''; };
+  const tell = () => { const line = document.querySelector('.paper .nth'); if (line) line.textContent = egg.nth > 0 ? egg.words.nth(egg.nth) : egg.nth === undefined ? '\u00a0' : ''; };
 
-  // 关灯和开灯
-  let hush = 0;
-  const flies = swarm(items, dash, still, done => { if (done) asked ??= rank(); clearTimeout(hush); tale.hidden = !done; tale.classList.toggle('done', done); tale.firstChild.textContent = done ? say.end(items.length) : ''; });
-  const lights = off => {
-    if (off === flies.on) return;
-    flies.flip(off); root.classList.toggle('lights-off', off); lamp.setAttribute('aria-pressed', off); lamp.textContent = off ? say.on : say.off;
-    clearTimeout(hush); tale.classList.remove('done'); tale.hidden = !off; tale.firstChild.textContent = off ? say.tale : ''; if (off) hush = setTimeout(() => { tale.hidden = true; }, 9000);
+  // 彩蛋：按下开始，再按、按 Esc 或换配色就停
+  const made = {}; let egg, hush = 0;
+  const label = () => { const { skin } = root.dataset; knob.textContent = egg?.on ? say.back[skin] : say.go[skin]; knob.setAttribute('aria-pressed', !!egg?.on); };
+  const ended = done => { if (done && !egg.asked) { egg.asked = true; rank(egg); } clearTimeout(hush); tale.hidden = !done; tale.classList.toggle('done', done); tale.firstChild.textContent = done ? egg.words.end(items.length) : ''; tale.querySelector('.plain').textContent = egg.words.out; };
+  const quit = () => { if (!egg?.on) return; egg.flip(false); clearTimeout(hush); tale.classList.remove('done'); tale.hidden = true; label(); stir(); };
+  const play = async () => {
+    const { skin } = root.dataset;
+    if (!eggs[skin]) try { await new Promise((done, fail) => document.head.append(Object.assign(document.createElement('script'), { src: files[skin], onload: done, onerror: fail }))); } catch { return; }
+    // 等的时候又按了一次，或者换了配色
+    if (egg?.on || root.dataset.skin !== skin) return;
+    egg?.drop(); egg = made[skin] ??= eggs[skin]({ items, dash, still, ended });
+    egg.flip(true); label(); const { tale: opening } = egg.words; if (opening) { tale.hidden = false; tale.firstChild.textContent = opening; hush = setTimeout(() => { tale.hidden = true; }, 9000); }
     stir();
   };
-  lamp.addEventListener('click', () => lights(!flies.on));
-  tale.querySelector('.plain').addEventListener('click', () => lights(false));
+  knob.addEventListener('click', () => egg?.on ? quit() : play());
+  tale.querySelector('.plain').addEventListener('click', quit);
   tale.querySelector('.btn').addEventListener('click', () => {
-    const own = handheld(screen), choice = own ? '' : `<p class="size" role="group" aria-label="${say.size}"><button type="button">${matchMedia('(hover: none)').matches ? say.tablet : say.computer}</button><button type="button">${say.phone}</button></p>`;
+    const own = handheld(screen), { words } = egg, choice = own ? '' : `<p class="size" role="group" aria-label="${say.size}"><button type="button">${matchMedia('(hover: none)').matches ? say.tablet : say.computer}</button><button type="button">${say.phone}</button></p>`;
     const paper = Object.assign(document.createElement('dialog'), { className: 'paper', innerHTML: `<form method="dialog">${choice}<div></div><p class="nth"></p><p class="hold">${say.hold}</p><p><a class="btn" tabindex="0" autofocus>${say.save}</a><button class="btn plain">${say.shut}</button></p></form>` });
     const sizes = [...paper.querySelectorAll('.size button')], link = paper.querySelector('a'), box = paper.querySelector('div'), drawn = []; let now;
     // 存成原图要一会儿，先把画好的放上去，存好再换成可以长按保存的图片
-    const draw = phone => { const view = wallpaper(phone, stops.at(-1).z + 150, stops[0].time), made = { view }; view.toBlob(blob => { made.view = Object.assign(new Image(), { alt: say.picture, src: made.url = URL.createObjectURL(blob) }); made.view.decode().then(() => { if (now === made) put(made); }); }); return made; };
+    const draw = phone => { const view = wallpaper(phone, stops.at(-1).z + 150, (c, more) => egg.paint(c, { ...more, time: stops[0].time })), made = { view }; view.toBlob(blob => { made.view = Object.assign(new Image(), { alt: words.picture, src: made.url = URL.createObjectURL(blob) }); made.view.decode().then(() => { if (now === made) put(made); }); }); return made; };
     const put = made => { now = made; box.replaceChildren(made.view); if (made.url) link.href = made.url; else link.removeAttribute('href'); };
-    const show = i => { const phone = own || i === 1; put(drawn[i] ??= draw(phone)); link.download = phone ? say.pocket : say.file; sizes.forEach((button, k) => button.setAttribute('aria-pressed', k === i)); };
+    const show = i => { const phone = own || i === 1; put(drawn[i] ??= draw(phone)); link.download = phone ? words.pocket : words.file; sizes.forEach((button, k) => button.setAttribute('aria-pressed', k === i)); };
     sizes.forEach((button, i) => button.addEventListener('click', () => show(i))); show(0);
     paper.addEventListener('close', () => { paper.remove(); for (const { url } of drawn) URL.revokeObjectURL(url); }); document.body.append(paper); tell(); paper.showModal();
   });
-  addEventListener('keydown', e => { if (e.key === 'Escape' && !document.querySelector('.paper')) lights(false); });
-  for (const name of ['pointermove', 'touchmove']) addEventListener(name, () => { if (flies.on) stir(); }, { passive: true });
+  addEventListener('keydown', e => { if (e.key === 'Escape' && !document.querySelector('.paper')) quit(); });
+  for (const name of ['pointermove', 'pointerdown', 'touchmove']) addEventListener(name, () => { if (egg?.on) stir(); }, { passive: true });
 
   addEventListener('scroll', stir, { passive: true });
   // 量完马上画一帧，不等下一次刷新，画面才不会空一下
@@ -451,10 +395,11 @@ const start = () => {
   };
   new ResizeObserver(refit).observe(log);
   addEventListener('resize', refit);
-  new MutationObserver(() => { if (root.dataset.skin !== 'firefly') lights(false); stir(); }).observe(root, { attributeFilter: ['data-skin'] });
+  label();
+  new MutationObserver(() => { quit(); label(); stir(); }).observe(root, { attributeFilter: ['data-skin'] });
   document.fonts.load('700 20px RHR', '0123456789.').then(stir);
   const born = still.matches ? -1e3 : performance.now();
   measure(); frame(performance.now());
 };
-return { start, palette, moonAt, paperSize, say };
+return { start, palette, moonAt, paperSize, say, eggs, TAU, clamp, mix, ease, hash, css, hex, blend, toLab, toRgb, looks, darkness, glow, disc, scene, stage, LIME };
 })();
