@@ -5,6 +5,12 @@ import type { EnergyBill } from "./statistics";
 import type { DriveRecord } from "./timeline";
 import { shanghaiToday } from "./usage";
 
+/** 只到月份的也有，例如换电最多的月份 */
+export const slashDay = (day: string) => {
+  const [year, month, date] = day.split("-").map(Number);
+  return date ? t`${year}/${month}/${date}‖日期` : t`${year}/${month}‖月份`;
+};
+
 const STEP_KM = 10_000;
 const number = (value: number, digits = 0) => value.toLocaleString(locale, { maximumFractionDigits: digits });
 const hourOf = (time: number) => new Date(time + 8 * 3600_000).getUTCHours();
@@ -12,7 +18,8 @@ const hourOf = (time: number) => new Date(time + 8 * 3600_000).getUTCHours();
 export interface OwnerData { drives: DriveRecord[]; bills: EnergyBill[]; days: BatteryDay[] }
 export interface PersonalRecord { label: string; value: string; day: string; note?: string }
 export interface Milestone { label: string; day: string }
-export interface Badge { name: string; condition: string; day: string | null; progress: string | null }
+/** `share` 是离达成有多近（0–1），只有按累计算的徽章才有 */
+export interface Badge { name: string; condition: string; day: string | null; progress: string | null; share: number | null }
 
 function best<T>(rows: T[], value: (row: T) => number | null): T | null {
   let top: T | null = null;
@@ -50,7 +57,7 @@ export function personalRecords({ drives, bills }: OwnerData): PersonalRecord[] 
   return records;
 }
 
-/** 里程和换电次数的整数节点，新的在前；开始记录之前的里程取自蔚来的每段行程，没有里程表读数的不算 */
+/** 里程和换电次数的整数节点，新的在前；第 1、50、100 次换电已经有徽章，不再列。开始记录之前的里程取自蔚来的每段行程，没有里程表读数的不算 */
 export function milestones({ drives, bills, days }: OwnerData): Milestone[] {
   const list: Milestone[] = [];
   let passed: number | null = null;
@@ -63,8 +70,8 @@ export function milestones({ drives, bills, days }: OwnerData): Milestone[] {
     passed = Math.max(now, passed ?? 0);
   }
   const swaps = bills.filter(bill => bill.kind === "swap");
-  for (const count of [1, 10, 50, ...Array.from({ length: 20 }, (_, i) => (i + 1) * 100)]) {
-    if (swaps.length >= count) list.push({ label: count === 1 ? t`第一次换电` : t`第 ${count} 次换电`, day: swaps[count - 1].day });
+  for (const count of [10, ...Array.from({ length: 19 }, (_, i) => (i + 2) * 100)]) {
+    if (swaps.length >= count) list.push({ label: t`第 ${count} 次换电`, day: swaps[count - 1].day });
   }
   return list.sort((a, b) => b.day.localeCompare(a.day));
 }
@@ -75,9 +82,12 @@ export function badges({ drives, bills }: OwnerData): Badge[] {
   const swaps = bills.filter(bill => bill.kind === "swap");
   const dayOf = (drive: DriveRecord) => shanghaiToday(drive.startAt);
   const list: Badge[] = [];
-  const add = (name: string, condition: string, day: string | null | undefined, progress: string | null = null) =>
-    list.push({ name, condition, day: day ?? null, progress: day ? null : progress });
-  const nth = (name: string, count: number) => add(name, t`换电 ${count} 次`, swaps[count - 1]?.day, `${swaps.length} / ${count}`);
+  /** `count` 是现在多少、要到多少 */
+  const add = (name: string, condition: string, day: string | null | undefined, count?: [number, number], unit = "") => {
+    const open = day ? undefined : count;
+    list.push({ name, condition, day: day ?? null, progress: open ? `${number(open[0])} / ${number(open[1])}${unit}` : null, share: open ? open[0] / open[1] : null });
+  };
+  const nth = (name: string, count: number) => add(name, t`换电 ${count} 次`, swaps[count - 1]?.day, [swaps.length, count]);
   const trip = (name: string, condition: string, match: (drive: DriveRecord) => boolean) => {
     const hit = trips.find(match);
     add(name, condition, hit && dayOf(hit));
@@ -98,10 +108,10 @@ export function badges({ drives, bills }: OwnerData): Badge[] {
     seen.add(bill.place);
     return [bill.day];
   });
-  add(t`四处为家`, t`去过 10 个换电站`, stations[9], `${stations.length} / 10`);
-  add(t`换电地图`, t`去过 50 个换电站`, stations[49], `${stations.length} / 50`);
+  add(t`四处为家`, t`去过 10 个换电站`, stations[9], [stations.length, 10]);
+  add(t`换电地图`, t`去过 50 个换电站`, stations[49], [stations.length, 50]);
   const highway = swaps.filter(bill => /高速|服务区/.test(bill.place ?? ""));
-  add(t`高速补给`, t`在高速服务区换电 10 次`, highway[9]?.day, `${highway.length} / 10`);
+  add(t`高速补给`, t`在高速服务区换电 10 次`, highway[9]?.day, [highway.length, 10]);
   const months = [...groupBy(swaps, bill => bill.day.slice(0, 7)).keys()].sort();
   const index = (month: string) => Number(month.slice(0, 4)) * 12 + Number(month.slice(5));
   const streak = months.find((month, i) => i >= 11 && index(month) - index(months[i - 11]) === 11);
@@ -114,7 +124,7 @@ export function badges({ drives, bills }: OwnerData): Badge[] {
   add(t`日行五百`, t`一天行驶 500 km`, daily?.[0]);
   for (const [name, target] of [[t`千里之行`, 1000], [t`万里长征`, 10_000]] as const) {
     const total = reach(trips, drivenKm, target, dayOf);
-    add(name, t`累计记录 ${number(target)} km 行程`, total.day, `${number(total.sum)} / ${number(target)} km`);
+    add(name, t`累计记录 ${number(target)} km 行程`, total.day, [total.sum, target], " km");
   }
   trip(t`夜行者`, t`凌晨 0–5 点出发`, drive => hourOf(drive.startAt) < 5);
   trip(t`早起的人`, t`清晨 5–7 点出发`, drive => [5, 6].includes(hourOf(drive.startAt)));
@@ -123,3 +133,13 @@ export function badges({ drives, bills }: OwnerData): Badge[] {
   trip(t`黄金右脚`, t`20 km 以上的行程，电耗低于 12 kWh / 100 km`, drive => !drive.tripId && drivenKm(drive) >= 20 && (consumption(drive) ?? 99) < 12);
   return list;
 }
+
+/** 已经得到的，最近得到的在前 */
+export const earnedBadges = (all: Badge[]) => all.filter(badge => badge.day).sort((a, b) => b.day!.localeCompare(a.day!));
+
+/** 写进海报的几个：那一年最近得到的，`year` 为空时不限年份。先得到的在前 */
+export const posterBadges = (all: Badge[], year: string, count: number) => earnedBadges(all).filter(badge => badge.day!.startsWith(year)).slice(0, count).reverse();
+
+/** 还没得到的里最接近的几个；没有累计数的说不出有多近，不算 */
+export const nearestBadges = (all: Badge[], count: number) =>
+  all.filter(badge => !badge.day && badge.share !== null).sort((a, b) => b.share! - a.share!).slice(0, count);

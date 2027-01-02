@@ -1,7 +1,7 @@
 import assert from "node:assert/strict";
 import test from "node:test";
-import { badges, milestones, personalRecords } from "./achievements";
-import { yearRecap } from "./recap";
+import { badges, earnedBadges, milestones, nearestBadges, personalRecords, posterBadges } from "./achievements";
+import { recapTotals, yearRecap } from "./recap";
 import { arrivedAt, citiesOnTheWay, findJourneys, journeyDays, journeyName, journeyTimes, type Journey } from "./journeys";
 import type { EnergyBill, VehicleStatistics } from "./statistics";
 import { legsOf, type DriveRecord, type EnergySessionRecord } from "./timeline";
@@ -67,7 +67,7 @@ test("records, milestones and badges carry the day they were reached", () => {
   const days = [["2026-01-01", 29_000], ["2026-01-02", null], ["2026-01-03", 30_100], ["2026-01-04", 30_200]]
     .map(([day, mileage]) => ({ day: day as string, mileage: mileage as number | null, fullRangeKm: null }));
   const data = { drives: month, bills, days };
-  assert.deepEqual(milestones(data).map(row => [row.label, row.day]), [["第 10 次换电", "2026-10-05"], ["第一次换电", "2026-01-05"], ["累计行驶 3 万公里", "2026-01-03"]]);
+  assert.deepEqual(milestones(data).map(row => [row.label, row.day]), [["第 10 次换电", "2026-10-05"], ["累计行驶 3 万公里", "2026-01-03"]]);
   const records = new Map(personalRecords(data).map(row => [row.label, row]));
   assert.deepEqual([records.get("单次最远")?.value, records.get("单次最远")?.day], ["230 km", "2026-03-07"]);
   assert.equal(records.has("最省电"), false);
@@ -78,6 +78,23 @@ test("records, milestones and badges carry the day they were reached", () => {
   assert.equal(earned.get("说走就走")?.day, "2026-03-05");
   assert.deepEqual([earned.get("百次换电")?.day, earned.get("百次换电")?.progress], [null, "12 / 100"]);
   assert.equal(new Map(badges({ ...data, bills: bills.filter((_, i) => i !== 6) }).map(row => [row.name, row])).get("全年无休")?.day, null);
+  // 第 1、50、100 次换电有徽章，里程碑不再重复
+  const many = Array.from({ length: 205 }, () => bills[0]);
+  assert.deepEqual(milestones({ drives: [], bills: many, days: [] }).map(row => row.label), ["第 10 次换电", "第 200 次换电"]);
+});
+
+test("徽章从最近得到的排起，没得到的先列最接近的", () => {
+  const bills = Array.from({ length: 12 }, (_, i): EnergyBill => ({ day: `2026-03-${String(i + 10)}`, kind: "swap", place: `G${i % 4} 服务区`, cost: 90 }));
+  const all = badges({ drives: month, bills, days: [] });
+  const earned = earnedBadges(all);
+  const days = earned.map(badge => badge.day!);
+  assert.deepEqual(days, [...days].sort().reverse());
+  // 代码里最后一个是行程的徽章，最近得到的却是高速服务区换电 10 次
+  assert.deepEqual([earned[0].name, earned[0].day], ["高速补给", "2026-03-19"]);
+  assert.deepEqual(posterBadges(all, "", 2).map(badge => badge.name), [earned[1].name, "高速补给"], "海报写最近得到的，不是代码里排在最后的");
+  assert.deepEqual(posterBadges(all, "2025", 2), []);
+  assert.deepEqual(nearestBadges(all, 3).map(badge => [badge.name, badge.progress]), [["千里之行", "570 / 1,000 km"], ["四处为家", "4 / 10"], ["换电老手", "12 / 50"]]);
+  assert.ok(nearestBadges(all, 99).every(badge => badge.day === null && badge.share! < 1));
 });
 
 test("蔚来 APP 里合并过的行程按每一段算纪录、徽章和旅途", () => {
@@ -127,5 +144,17 @@ test("the year in review compares with the same days of the year before and name
   const shown = new Map(recap.highlights.map(row => [row.label, row.value]));
   assert.deepEqual([...shown], [["和 2025 年比", "多 25%"], ["开得最多的月份", "3 月"], ["最远一次", "230 km"], ["开车的日子", "2 天"], ["到过的城市", "2 个"], ["电池满电能存的电", "72 度"]]);
   assert.doesNotMatch(recap.highlights.map(row => row.poster).join(), /宁波|苏州/);
-  assert.deepEqual(yearRecap({ statistics, drives, bills: [], days: [], capacity, standing: [] }, "2024"), { months: [], highlights: [] });
+  assert.deepEqual(yearRecap({ statistics, drives, bills: [], days: [], capacity, standing: [] }, "2024"), { months: [], highlights: [], compared: "" });
+  assert.equal(recap.compared, "比 2025 年同期多 25%");
+  const earlier = yearRecap({ statistics, drives, bills: [], days: [], capacity, standing: [] }, "2026", "2027-01-02");
+  assert.equal(earlier.compared, "比 2025 年少 50%", "过完的一年和上一整年比");
+});
+
+test("合计只算选中的那一年；有的日子只有里程时不写行程次数", () => {
+  const row = (name: string, extra: object) => ({ month: name, driveDistanceKm: 1_200, driveCount: 30, driveUnlistedKm: 0, swapCount: 2, ...extra });
+  const swap = (day: string, place: string | null): EnergyBill => ({ day, kind: "swap", place, cost: 90 });
+  const statistics = { months: [row("2025-12", { driveUnlistedKm: 400 }), row("2026-03", {})], days: [], bills: [] } as unknown as VehicleStatistics;
+  const bills = [swap("2025-12-01", "甲"), swap("2026-03-01", "乙"), swap("2026-03-02", "乙"), swap("2026-03-03", null)];
+  const of = (year: string) => { const { distance, trips, stations } = recapTotals({ statistics, bills }, year); return [distance, trips, stations]; };
+  assert.deepEqual([of("2026"), of("2025"), of("")], [["1,200 km", "30", 1], ["1,200 km", "", 1], ["2,400 km", "", 2]]);
 });

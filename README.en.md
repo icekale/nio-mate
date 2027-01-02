@@ -341,6 +341,10 @@ The development server forwards `/api` and `/data` to `http://localhost:17861`. 
 - **Shorter geofence editor**: name, radius, electricity price and alerts come first. Time-of-use prices, parking and the rest are folded, with the current value next to the title, and the save button always stays in view. For parking you first choose no fee, monthly rent or by time, and then only see the matching fields.
 - **Make a geofence right from "Places"**: open a place and choose "Make it a geofence". The position is already filled in, so you don't have to copy coordinates.
 - **Charging in a geofence without a price no longer counts as free**: charging in a geofence that only had a name used to cost ¥0, which made totals too low. Now the cost is unknown, and the pages say that some charges have no cost. For places that really are free, turn on "Charging is free" in the editor. Earlier records are corrected when you update. Costs entered by hand or taken from orders stay the same.
+- **"Achievements & posters" has three pages**: the year in review, the achievements and the poster each have their own page instead of sharing one. The year in review starts with the distance and now also shows trips, swaps, charging and the badges earned that year, and "Make a poster" opens the poster for the same year. The year and the styles you chose are still there when you come back from another page. On a phone, one page of about six screens became three of one and a half to two and a half.
+- **Badges start with the latest one**: of those you haven't earned, only the 3 closest are listed with their progress, and the rest are folded. Milestones no longer repeat the 1st, 50th and 100th swap, which already have badges.
+- **Posters name the badges you earned last**: before, they always named the last ones in the list, which could be very old.
+- **No more Chinese in the assisted driving milestones**: names such as "NOP+ distance" and their units were not translated before.
 
 ### v2.17.1
 
