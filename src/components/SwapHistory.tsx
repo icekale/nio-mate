@@ -6,6 +6,7 @@ import { DashCard, RowItem, StatusPill } from "./ui";
 import { IconSwap } from "./icons";
 import {
   analyzeServiceOrders,
+  findOrders,
   fmtMoney,
   fmtSwapDate,
   orderAmount,
@@ -13,8 +14,10 @@ import {
   orderLocation,
   orderStatusTone,
   orderTypeLabel,
+  orderYears,
   type ChangeResponse,
   type ServiceOrder,
+  type ServiceSummary,
 } from "../lib/change";
 import { ORDER_CARDS, toggleCardVisibility } from "../lib/card-layout";
 import { useCardLayout } from "../hooks/useCardLayout";
@@ -26,44 +29,48 @@ interface Props {
   cars?: OrderCar[];
 }
 
-function OrderTableSection({
-  summary,
-  filteredOrders,
-  typeFilter,
-  setTypeFilter,
-  expandedNo,
-  setExpandedNo,
-  nameOf,
-}: {
-  summary: ReturnType<typeof analyzeServiceOrders>;
-  filteredOrders: ReturnType<typeof analyzeServiceOrders>["orders"];
-  typeFilter: string;
-  setTypeFilter: (v: string) => void;
-  expandedNo: string | null;
-  setExpandedNo: (v: string | null) => void;
+const NO_UPGRADES = ["upgrade_stats"];
+/** 先列几笔，点一次再多列几笔 */
+const SHOWN = 50;
+
+function OrderTable({ summary, nameOf }: {
+  summary: ServiceSummary;
   /** 看所有车时，一笔订单是哪辆车的 */
   nameOf?: (order: ServiceOrder) => string;
 }) {
+  const [filters, setFilters] = useState({ type: "all", year: 0, text: "" });
+  const [shown, setShown] = useState(SHOWN);
+  const [expandedNo, setExpandedNo] = useState<string | null>(null);
+  const change = (next: Partial<typeof filters>) => { setFilters({ ...filters, ...next }); setShown(SHOWN); };
+  const found = useMemo(() => findOrders(summary.orders, filters.year, filters.text), [summary.orders, filters.year, filters.text]);
+  const filteredOrders = filters.type === "all" ? found : found.filter(order => order.orderType === filters.type);
+  const types = [{ type: "all", label: t`全部`, count: found.length },
+    ...summary.byType.map(({ type, label }) => ({ type, label, count: found.filter(order => order.orderType === type).length }))];
+  const years = orderYears(summary.orders);
   return (
     <div className="order-table-section">
-      <div className="order-type-chips order-type-chips-in-card">
-        <button
-          type="button"
-          className={`order-type-chip ${typeFilter === "all" ? "order-type-chip-active" : ""}`}
-          onClick={() => setTypeFilter("all")}
-        >{t`全部 ${summary.total}`}</button>
-        {summary.byType.map((t) => (
+      <div className="order-find">
+        <input type="search" value={filters.text} placeholder={t`搜索地点或订单号`} aria-label={t`搜索地点或订单号`} onChange={event => change({ text: event.target.value })} />
+        {years.length > 1 && <select value={filters.year} aria-label={t`年份`} onChange={event => change({ year: Number(event.target.value) })}>
+          <option value={0}>{t`全部时间`}</option>
+          {years.map(year => <option key={year} value={year}>{t`${year} 年`}</option>)}
+        </select>}
+      </div>
+      <div className="order-type-chips order-type-chips-in-card" role="group" aria-label={t`类型`}>
+        {types.map(({ type, label, count }) => (
           <button
-            key={t.type}
+            key={type}
             type="button"
-            className={`order-type-chip ${typeFilter === t.type ? "order-type-chip-active" : ""}`}
-            onClick={() => setTypeFilter(t.type)}
+            aria-pressed={filters.type === type}
+            className={`order-type-chip ${filters.type === type ? "order-type-chip-active" : ""}`}
+            onClick={() => change({ type })}
           >
-            {t.label} {t.count}
+            {label} {count}
           </button>
         ))}
       </div>
-      <div className="swap-table-wrap">
+      {!filteredOrders.length && <p className="muted" role="status">{summary.orders.length ? t`没有符合条件的订单` : t`还没有订单`}</p>}
+      {filteredOrders.length > 0 && <div className="swap-table-wrap">
         <table className="swap-table">
           <thead>
             <tr>
@@ -76,7 +83,7 @@ function OrderTableSection({
             </tr>
           </thead>
           <tbody>
-            {filteredOrders.map((order) => {
+            {filteredOrders.slice(0, shown).map((order) => {
               const expanded = expandedNo === order.orderNo;
               const details = orderDetailLines(order);
               return (
@@ -120,8 +127,9 @@ function OrderTableSection({
             })}
           </tbody>
         </table>
-      </div>
-      <p className="muted swap-table-hint">{t`点一笔订单，可以看订单号、费用明细等详情`}</p>
+      </div>}
+      {filteredOrders.length > shown && <button type="button" className="btn order-more" onClick={() => setShown(shown + SHOWN)}>{t`再列 ${Math.min(SHOWN, filteredOrders.length - shown)} 笔，共 ${filteredOrders.length} 笔`}</button>}
+      {filteredOrders.length > 0 && <p className="muted swap-table-hint">{t`点一笔订单，可以看订单号、费用明细等详情`}</p>}
     </div>
   );
 }
@@ -144,32 +152,9 @@ export function SwapHistory({ data, cars = [] }: Props) {
   const apart = severalCars(cars);
   const summary = useMemo(() => analyzeServiceOrders(apart && !everyCar()
     ? { ...data, resultData: { ...data.resultData, data: ordersOfCar(data.resultData.data, cars) } } : data), [data, cars, apart]);
-  const [typeFilter, setTypeFilter] = useState<string>("all");
-  const [expandedNo, setExpandedNo] = useState<string | null>(null);
   // Mac 和网页版已有页面标题，不再套一层可以收起的外框
   const page = Boolean(window.nioAccount || workspaceKey);
   const [ordersOpen, setOrdersOpen] = useState(page);
-
-  const filteredOrders = useMemo(() => {
-    if (typeFilter === "all") return summary.orders;
-    return summary.orders.filter((o) => o.orderType === typeFilter);
-  }, [summary.orders, typeFilter]);
-
-  const effectiveLayout = useMemo(() => {
-    if (summary.topSwapStations.length > 0) return layout;
-    const hidden = new Set(layout.hidden);
-    hidden.add("top_stations");
-    return { ...layout, hidden: [...hidden] };
-  }, [layout, summary.topSwapStations.length]);
-
-  const onLayoutChange = (next: typeof layout) => {
-    let hidden = next.hidden;
-    if (summary.topSwapStations.length === 0) {
-      const userHidTopStations = layout.hidden.includes("top_stations");
-      hidden = userHidTopStations ? next.hidden : next.hidden.filter((id) => id !== "top_stations");
-    }
-    updateLayout({ ...next, hidden });
-  };
 
   const hideCard = (id: string) => updateLayout(toggleCardVisibility(layout, id));
 
@@ -196,57 +181,17 @@ export function SwapHistory({ data, cars = [] }: Props) {
           </DashCard>
         );
 
-      case "swap_stats":
+      case "upgrade_stats":
         return (
           <DashCard
             icon={<IconSwap />}
-            title={t`换电统计`}
-            badge={<StatusPill tone="success">{t`${summary.swapCompleted} 次完成`}</StatusPill>}
+            title={t`灵活升级`}
+            badge={<StatusPill tone="success">{t`${summary.upgradeCompleted} 次完成`}</StatusPill>}
             {...chrome}
           >
-            <RowItem label={t`换电花费`} value={fmtMoney(summary.swapSpent)} />
-            {summary.swapSaved > 0 && <RowItem label={t`换电省下`} value={fmtMoney(summary.swapSaved)} />}
-            <RowItem label={t`换电均价`} value={fmtMoney(summary.swapAvgSpent)} />
-            <RowItem label={t`换电取消`} value={t`${summary.swapCancelled} 笔`} />
-            {summary.upgradeCount > 0 && (
-              <>
-                <div className="card-section-divider swap-card-divider">
-                  <span>{t`灵活升级（日租 ${summary.upgradeDayCount} 天 · 月租 ${summary.upgradeMonthCount} 天）`}</span>
-                </div>
-                <RowItem label={t`完成‖订单`} value={t`${summary.upgradeCompleted} 笔`} />
-                <RowItem label={t`花费`} value={fmtMoney(summary.upgradeSpent)} />
-              </>
-            )}
-          </DashCard>
-        );
-
-      case "top_stations":
-        if (summary.topSwapStations.length === 0) return null;
-        return (
-          <DashCard
-            icon={<IconSwap />}
-            title={t`常用换电站`}
-            headerExtra={<span className="door-summary">Top {summary.topSwapStations.length}</span>}
-            {...chrome}
-          >
-            <div className="swap-station-list">
-              {summary.topSwapStations.map((station) => (
-                <div key={station.name} className="swap-station-row">
-                  <div className="swap-station-meta">
-                    <span className="swap-station-name">{station.name}</span>
-                    <span className="swap-station-sub">{t`${station.count} 次 · ${fmtMoney(station.spent)}`}</span>
-                  </div>
-                  <div className="swap-station-bar">
-                    <div
-                      className="swap-station-fill"
-                      style={{
-                        width: `${Math.round((station.count / summary.topSwapStations[0].count) * 100)}%`,
-                      }}
-                    />
-                  </div>
-                </div>
-              ))}
-            </div>
+            <RowItem label={t`日租`} value={t`${summary.upgradeDayCount} 笔`} />
+            <RowItem label={t`月租`} value={t`${summary.upgradeMonthCount} 笔`} />
+            <RowItem label={t`花费`} value={fmtMoney(summary.upgradeSpent)} />
           </DashCard>
         );
 
@@ -277,23 +222,16 @@ export function SwapHistory({ data, cars = [] }: Props) {
         <div className="swap-section-body">
           <p className="muted swap-section-source">{page ? whoseOrders(data, cars, summary.total) : t`当前账号的订单记录`}</p>
 
+          <OrderTable summary={summary} nameOf={apart && everyCar() ? order => orderCarName(order, cars) ?? "—" : undefined} />
+
           <SortableCardGrid
-            layout={effectiveLayout}
-            onLayoutChange={onLayoutChange}
+            layout={layout}
+            collapsed={summary.upgradeCount > 0 ? undefined : NO_UPGRADES}
+            onLayoutChange={updateLayout}
             className="dash-grid swap-grid"
           >
             {renderCard}
           </SortableCardGrid>
-
-          <OrderTableSection
-            summary={summary}
-            filteredOrders={filteredOrders}
-            typeFilter={typeFilter}
-            setTypeFilter={setTypeFilter}
-            expandedNo={expandedNo}
-            setExpandedNo={setExpandedNo}
-            nameOf={apart && everyCar() ? order => orderCarName(order, cars) ?? "—" : undefined}
-          />
         </div>
       )}
     </section>

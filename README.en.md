@@ -333,6 +333,14 @@ The development server forwards `/api` and `/data` to `http://localhost:17861`. 
 
 ## Changelog
 
+### Unreleased
+
+- **"Charging & swaps" is now the first page under Energy**: on phones the monthly breakdown comes before the list, with 3 months shown first and the rest one tap away. Swaps fully covered by benefits, vouchers or subsidies now say "Free", with the full price in small print below. Partly covered swaps still show the full price, with the amount paid in small print. Total cost and average price are unchanged: they have always used the amount paid.
+- **Service orders can be searched**: look up a place or an order number, and filter by year and type. Maintenance records have their own tab. The "Swap statistics" and "Most used swap stations" cards are gone: the number of swaps, their cost and how much you saved are in the swap archive. Daily and monthly rents of flexible upgrades are now counted in orders, not days.
+- **One line per swap in the swap archive**: how long the new battery was in use, how far it went, its kWh per 100 km and roughly how many kWh it holds are now written below the swap, instead of in a separate list of batteries. "Free swaps" comes before "What swaps saved you", and the card for long trips is hidden when there are none.
+- **The swap archive and the charging map link to each other**: open a swap station you have used on one page and go to the same station on the other. If it isn't on the map, the page says so. On phones the list of the charging map scrolls with the page, and a station tapped on the map moves to the top.
+- **"Battery & range" starts with the results**: how far a full battery takes you, how many kWh it holds and how much is lost per day while parked. Temperature and season share one chart you can switch. For cars that swap, it says whether the current battery holds more or less than earlier ones. The standard range chart is left out when the kWh of a full battery are known. The average price per kWh and the number of fast and slow charges are no longer listed on this page.
+
 ### v2.19.0
 
 - **A notification before free battery swaps expire**: if some of the free swaps for the month or year are unused, you are told once, 3 days before they expire, how many are left and on which day they end. It is sent after 9:00 Beijing time, or once the quiet hours are over. The number comes from "My benefits" (我的权益) in the NIO app and is read again before sending; if that fails, nothing is sent. Unlimited swaps are left out. It shares the "Free battery swaps" switch under "Notifications" with the one for long trips. Only for NIO accounts; 4 or 6 swaps a month have not been tried with a real account yet.

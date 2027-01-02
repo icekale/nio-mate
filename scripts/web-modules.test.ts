@@ -395,7 +395,7 @@ test("renderDetailsPage 与 renderLegacyFallback 渲染链接卡片并经由父�
     );
     assert.deepEqual(
       anchors.map(anchor => anchor.textContent),
-      ["查看能源记录", "查看行程", "查看车辆状态", "打开设置"],
+      ["查看充换电记录", "查看行程", "查看车辆状态", "打开设置"],
     );
 
     const detailsClick = clickEvent();
@@ -431,12 +431,12 @@ test("renderDetailsPage 与 renderLegacyFallback 渲染链接卡片并经由父�
     const checkinSpec = linkCardForRoute("checkin");
     assert.equal(checkinSpec.title, "积分签到");
     assert.equal(checkinSpec.message?.includes("积分签到"), true);
-    assert.deepEqual(checkinSpec.links, [["前往能源", "#energy", true], ["打开设置", "#settings"]]);
+    assert.deepEqual(checkinSpec.links, [["前往充换电记录", "#energy", true], ["打开设置", "#settings"]]);
 
     const tasksSpec = linkCardForRoute("tasks");
     assert.equal(tasksSpec.title, "自动任务");
     assert.equal(tasksSpec.message?.includes("自动任务"), true);
-    assert.deepEqual(tasksSpec.links, [["前往能源", "#energy", true], ["打开设置", "#settings"]]);
+    assert.deepEqual(tasksSpec.links, [["前往充换电记录", "#energy", true], ["打开设置", "#settings"]]);
   } finally {
     restore();
   }

@@ -49,12 +49,12 @@ const SEASONS = [t`冬天`, t`春天`, t`夏天`, t`秋天`];
 const YEAR = 365 * 86_400_000;
 
 /** 近一年每个季节的满电续航，现在的季节在前；不到 3 次行程的季节不列 */
-export function seasonRanges(drives: DriveRecord[], now: number): Array<{ name: string; full: number; samples: number }> {
+export function seasonRanges(drives: DriveRecord[], now: number): Array<{ name: string; full: number; samples: number; now: boolean }> {
   const seasonOf = (at: number) => Math.floor(Number(shanghaiToday(at).slice(5, 7)) % 12 / 3);
   const recent = drives.filter(drive => drive.startAt >= now - YEAR);
   return SEASONS.map((_, i) => (seasonOf(now) - i + 4) % 4).flatMap(season => {
     const range = realRange(recent.filter(drive => seasonOf(drive.startAt) === season));
-    return range ? [{ name: SEASONS[season], full: range.full, samples: range.samples }] : [];
+    return range ? [{ name: SEASONS[season], full: range.full, samples: range.samples, now: season === seasonOf(now) }] : [];
   });
 }
 
@@ -93,10 +93,14 @@ export function rangeBand(range: RealRange, temperature: number | null | undefin
 /** 当前气温下的满电续航；这一档的行程不够时用全部行程 */
 export const rangeAt = (range: RealRange, temperature: number | null | undefined): number => (rangeBand(range, temperature) ?? range).full;
 
-/** 最近一次换电之后的满电续航变化：开始一周与最近一周的中位数相比 */
-export function batteryChange(days: BatteryDay[], swapDays: string[]): { since: string; first: number; last: number } | null {
+/** 最近一次换电之后的满电标准续航，没换过电时为全部 */
+export function currentBatteryDays(days: BatteryDay[], swapDays: string[]): BatteryDay[] {
   const swapped = swapDays.reduce((latest, day) => day > latest ? day : latest, "");
-  const rows = days.filter(row => row.fullRangeKm !== null && row.day > swapped);
+  return days.filter(row => row.fullRangeKm !== null && row.day > swapped);
+}
+
+/** 同一块电池的满电续航变化：开始一周与最近一周的中位数相比 */
+export function batteryChange(rows: BatteryDay[]): { since: string; first: number; last: number } | null {
   if (rows.length < 14) return null;
   const middle = (part: BatteryDay[]) => median(part.map(row => row.fullRangeKm!));
   return { since: rows[0].day, first: middle(rows.slice(0, 7)), last: middle(rows.slice(-7)) };
@@ -126,17 +130,9 @@ export function dwellAdvice(minutes: number[], lfp: boolean): string {
 }
 
 export interface ChargeHabits {
-  count: number;
-  energyKwh: number;
-  fast: number;
-  slow: number;
   averageStart: number | null;
   averageEnd: number | null;
-  /** 仅统计同时知道电量和费用的充电 */
-  pricePerKwh: number | null;
-  /** 按前后两段行程的电量推算的次数 */
-  estimated: number;
-  /** 北京时间每小时开始充电的次数，不含推算的 */
+  /** 北京时间每小时开始充电的次数，不含按行程推算的 */
   hours: number[];
 }
 
@@ -146,20 +142,7 @@ export function chargeHabits(sessions: EnergySessionRecord[]): ChargeHabits {
     const known = values.filter((value): value is number => value !== null);
     return known.length ? known.reduce((sum, value) => sum + value, 0) / known.length : null;
   };
-  const priced = charges.filter(row => row.cost !== null && (row.energyKwh ?? 0) > 0);
-  const energy = (rows: EnergySessionRecord[]) => rows.reduce((sum, row) => sum + (row.energyKwh ?? 0), 0);
   const hours = Array<number>(24).fill(0);
-  const recorded = charges.filter(row => !isEstimated(row));
-  for (const row of recorded) hours[new Date(row.startAt + 8 * 3600_000).getUTCHours()] += 1;
-  return {
-    count: charges.length,
-    estimated: charges.length - recorded.length,
-    energyKwh: energy(charges),
-    fast: charges.filter(row => (row.maxPowerW ?? 0) >= 20_000).length,
-    slow: charges.filter(row => (row.maxPowerW ?? 0) > 0 && row.maxPowerW! < 20_000).length,
-    averageStart: mean(charges.map(row => row.startSoc)),
-    averageEnd: mean(charges.map(row => row.endSoc)),
-    pricePerKwh: priced.length ? priced.reduce((sum, row) => sum + row.cost!, 0) / energy(priced) : null,
-    hours,
-  };
+  for (const row of charges) if (!isEstimated(row)) hours[new Date(row.startAt + 8 * 3600_000).getUTCHours()] += 1;
+  return { averageStart: mean(charges.map(row => row.startSoc)), averageEnd: mean(charges.map(row => row.endSoc)), hours };
 }

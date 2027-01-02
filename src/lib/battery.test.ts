@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import test from "node:test";
-import { batteryChange, chargeCycles, chargeHabits, dwellAdvice, rangeAt, realRange, seasonRanges, standingLoss, temperatureRanges } from "./battery";
+import { batteryChange, chargeCycles, chargeHabits, currentBatteryDays, dwellAdvice, rangeAt, realRange, seasonRanges, standingLoss, temperatureRanges } from "./battery";
 import type { DriveRecord, EnergySessionRecord } from "./timeline";
 
 const drive = (km: number, used: number, temperature: number | null) =>
@@ -19,18 +19,17 @@ test("the real range follows driven distance and temperature, not single short t
 
 test("battery changes are only compared within one battery", () => {
   const days = Array.from({ length: 30 }, (_, i) => ({ day: `2026-03-${String(i + 1).padStart(2, "0")}`, fullRangeKm: i < 10 ? 600 : 500 - i, mileage: null }));
-  assert.equal(batteryChange(days.slice(0, 13), []), null);
-  assert.deepEqual(batteryChange(days, ["2026-03-10", "2026-03-02"]), { since: "2026-03-11", first: 487, last: 474 });
-  assert.equal(batteryChange(days, ["2026-03-20"]), null);
+  const change = (rows: typeof days, swaps: string[]) => batteryChange(currentBatteryDays(rows, swaps));
+  assert.equal(change(days.slice(0, 13), []), null);
+  assert.deepEqual(change(days, ["2026-03-10", "2026-03-02"]), { since: "2026-03-11", first: 487, last: 474 });
+  assert.equal(change(days, ["2026-03-20"]), null);
 });
 
-test("charging habits leave unknown prices out of the average", () => {
+test("charging habits leave swaps, unknown levels and estimated starts out", () => {
   const charge = (extra: Partial<EnergySessionRecord>) =>
-    ({ kind: "charge", startAt: Date.UTC(2026, 2, 1, 15), startSoc: 20, endSoc: 80, energyKwh: 40, maxPowerW: 7000, cost: 20, ...extra }) as EnergySessionRecord;
-  const habits = chargeHabits([charge({}), charge({ cost: null, maxPowerW: 90_000, endSoc: null }), charge({ kind: "swap", cost: 90 })]);
-  assert.deepEqual([habits.count, habits.fast, habits.slow, habits.energyKwh], [2, 1, 1, 80]);
-  assert.equal(habits.pricePerKwh, 0.5);
-  assert.deepEqual([habits.averageStart, habits.averageEnd, habits.hours[23]], [20, 80, 2]);
+    ({ kind: "charge", startAt: Date.UTC(2026, 2, 1, 15), startSoc: 20, endSoc: 80, ...extra }) as EnergySessionRecord;
+  const habits = chargeHabits([charge({}), charge({ endSoc: null }), charge({ kind: "swap", startSoc: 5 }), charge({ source: "trips", startSoc: 50 })]);
+  assert.deepEqual([habits.averageStart, habits.averageEnd, habits.hours[23]], [30, 80, 2]);
 });
 
 test("charging advice depends on the kind of battery", () => {
@@ -54,7 +53,7 @@ test("each season of the past year has its own range, the current one first", ()
   const at = (month: number, used: number, year = 2026) => ({ ...drive(40, used, null), startAt: Date.UTC(year, month - 1, 15) });
   const rows = [at(1, 12), at(2, 12), at(12, 12), at(7, 8), at(8, 8), at(7, 8), at(4, 10), at(1, 4, 2025), at(2, 4, 2025), at(2, 4, 2025)];
   const seasons = seasonRanges(rows, Date.UTC(2026, 11, 30));
-  assert.deepEqual(seasons.map(row => [row.name, Math.round(row.full), row.samples]), [["冬天", 333, 3], ["夏天", 500, 3]]);
+  assert.deepEqual(seasons.map(row => [row.name, Math.round(row.full), row.samples, row.now]), [["冬天", 333, 3, true], ["夏天", 500, 3, false]]);
 });
 
 test("the ranges by temperature cover the past year, not older trips or single ones", () => {

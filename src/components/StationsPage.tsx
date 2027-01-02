@@ -7,7 +7,7 @@ import { getJson } from "../lib/battery";
 import { fetchModelCode } from "../lib/car-model";
 import { localFetch } from "../lib/local-api";
 import {
-  batteryKwh, kmText, minutesText, movedAway, OTHERS_KM, packOf, PACKS, planConsumption, searchKm, shownStations, STATION_KINDS, stationKey, swapBeside, usualConsumption, visitCounts,
+  askStation, batteryKwh, kmText, minutesText, movedAway, OTHERS_KM, packOf, PACKS, planConsumption, searchKm, shownStations, STATION_KINDS, stationKey, swapBeside, takeStation, usualConsumption, visitCounts,
   type CarBattery, type FoundPlace, type MapPoint, type MapStation, type RoutePlan, type StationDetail, type StationKind,
 } from "../lib/station-map";
 import { fetchVehicleData } from "../lib/storage";
@@ -74,14 +74,15 @@ function PlaceSearch({ label, placeholder, chosen, onPick }: { label: string; pl
 }
 
 /** 点开的一座站：地址；换电站再读现在的电池 */
-function StationFacts({ id, swap, point, tags = [], hours, beside }: { id: string; swap: boolean; point: MapPoint; tags?: string[]; hours?: string | null; /** 旁边的换电站 */ beside?: { name: string; open: () => void } | null }) {
+function StationFacts({ id, swap, point, tags = [], hours, beside, onArchive }: { id: string; swap: boolean; point: MapPoint; tags?: string[]; hours?: string | null; /** 旁边的换电站 */ beside?: { name: string; open: () => void } | null; /** 去过的站，看在这里换电的记录 */ onArchive?: () => void }) {
   const { data, error } = useLoaded(() => getJson<StationDetail>(`/api/station-map/detail?kind=${swap ? "swap" : "charge"}&id=${encodeURIComponent(id)}`, "detail"), id);
   return <div className="place-more">
     {(tags.length > 0 || hours) && <p className="stat-note">{[...tags.map(fromServer), hours && t`营业 ${hours}`].filter(Boolean).join(" · ")}</p>}
     {error ? <p className="stat-note" role="alert">{error}</p> : <p className="stat-note">{data ? data.address ?? t`没有地址` : t`正在读取…`}</p>}
     {swap && data?.number && <StationNow number={data.number} />}
     {beside && <p className="station-beside"><span>{t`旁边有换电站`}</span><button type="button" className="timeline-preset" onClick={beside.open}>{beside.name}</button></p>}
-    <p><a className="btn" href={mapsUrl(point.lat, point.lng)} target="_blank" rel="noreferrer">{t`在高德地图打开`}</a></p>
+    <p className="journey-actions">{onArchive && <button type="button" className="btn" onClick={onArchive}>{t`看换电记录`}</button>}
+      <a className="btn" href={mapsUrl(point.lat, point.lng)} target="_blank" rel="noreferrer">{t`在高德地图打开`}</a></p>
   </div>;
 }
 
@@ -104,12 +105,17 @@ function PlanForm({ base, from, moved, to, energy: { per100, kwh }, busy, onFrom
   </div>;
 }
 
-function Explorer({ base, brand }: { base: Base; brand: Brand }) {
+function Explorer({ base, brand, onArchive }: { base: Base; brand: Brand; onArchive: () => void }) {
+  /** 从换电档案点过来的，打开时先看那座站 */
+  const [asked] = useState(takeStation);
+  const first = asked?.at ?? base.car;
   const [tab, setTab] = useState<Tab>("near");
   const [kinds, setKinds] = useState<ReadonlySet<StationKind>>(new Set<StationKind>(["swap", "nio"]));
   const [openOnly, setOpenOnly] = useState(false);
   const [found, setFound] = useState<{ stations: MapStation[]; at: MapPoint & { km: number }; others: boolean } | null>(null);
   const [picked, setPicked] = useState<MapStation | null>(null);
+  /** 不是在列表里点的：手机上把它排到最前面，不用离开地图往下找 */
+  const [onMap, setOnMap] = useState(false);
   const [more, setMore] = useState(false);
   const [view, setView] = useState<MapView | null>(null);
   const [aim, setAim] = useState<StationAim | null>(null);
@@ -123,11 +129,11 @@ function Explorer({ base, brand }: { base: Base; brand: Brand }) {
   const [plans, setPlans] = useState<RoutePlan[]>([]);
   const [chosen, setChosen] = useState(0);
   const [stop, setStop] = useState(-1);
-  const [start] = useState(() => base.car ? { center: base.car, zoom: NEAR_ZOOM } : CHINA);
+  const [start] = useState(() => first ? { center: first, zoom: NEAR_ZOOM } : CHINA);
   const box = useRef<HTMLDivElement>(null);
   const request = useRef(0);
 
-  const search = useCallback(async (center: MapPoint, km: number, others: boolean) => {
+  const search = useCallback(async (center: MapPoint, km: number, others: boolean, wanted?: string) => {
     const id = ++request.current;
     setBusy(true);
     setProblem("");
@@ -135,12 +141,15 @@ function Explorer({ base, brand }: { base: Base; brand: Brand }) {
       const stations = await getJson<MapStation[]>(`/api/station-map?at=${at(center)}&km=${km}${others ? "&others=1" : ""}`, "stations");
       if (request.current !== id) return;
       setFound({ stations, at: { lat: center.lat, lng: center.lng, km }, others });
-      setPicked(null);
+      const match = wanted ? stations.find(station => station.kind === "swap" && stationKey(station.name) === stationKey(wanted)) : null;
+      setPicked(match ?? null);
+      if (wanted && !match) setProblem(t`地图上没有找到「${wanted}」，可能已经停运或改了名字。`);
+      setOnMap(true);
       setMore(false);
     } catch (err) { if (request.current === id) setProblem(message(err)); }
     if (request.current === id) setBusy(false);
   }, []);
-  useEffect(() => { if (base.car) void search(base.car, FIRST_KM, false); /* 只在打开时查一次 */ }, []);
+  useEffect(() => { if (first) void search(first, FIRST_KM, false, asked?.name); /* 只在打开时查一次 */ }, []);
 
   const others = kinds.has("other");
   const shown = useMemo(() => shownStations(found?.stations ?? [], kinds, openOnly), [found, kinds, openOnly]);
@@ -179,6 +188,7 @@ function Explorer({ base, brand }: { base: Base; brand: Brand }) {
   const pick = (station: MapStation, list: boolean) => {
     const same = station.id === picked?.id;
     setPicked(same ? null : station);
+    setOnMap(!list);
     if (!same && list) setAim({ points: [station] });
   };
   /** 从充电站转到旁边的换电站；它被筛掉时先放开筛选 */
@@ -186,6 +196,7 @@ function Explorer({ base, brand }: { base: Base; brand: Brand }) {
     if (!kinds.has("swap")) toggle("swap");
     if (swap.closed) setOpenOnly(false);
     setPicked(swap);
+    setOnMap(true);
     setAim({ points: [swap] });
   };
   const show = (index: number, list = plans) => { setChosen(index); setStop(-1); setAim({ points: list[index].line.map(([lat, lng]) => ({ lat, lng })) }); };
@@ -217,8 +228,9 @@ function Explorer({ base, brand }: { base: Base; brand: Brand }) {
     </div>
     <div className="places-below">
       <ul className="stat-legend">
-        {(plan ? KINDS.slice(0, 2) : KINDS).map(kind => <li key={kind}><i style={{ background: STATION_KINDS[kind].color }} />{plan && kind === "nio" ? t`充电站` : STATION_KINDS[kind].label}</li>)}
-        {!plan && <li>{say`${<i style={{ background: "#9ca3af" }} />}现在不能用`}</li>}
+        {/* 附近的站，颜色标在筛选按钮上 */}
+        {tab === "plan" && KINDS.slice(0, 2).map(kind => <li key={kind}><i style={{ background: STATION_KINDS[kind].color }} />{kind === "nio" ? t`充电站` : STATION_KINDS[kind].label}</li>)}
+        {tab === "near" && <li>{say`${<i style={{ background: "#9ca3af" }} />}现在不能用`}</li>}
         {base.car && <li>{say`${<i style={{ background: "#e11d48" }} />}车的位置`}</li>}
       </ul>
     </div>
@@ -230,7 +242,7 @@ function Explorer({ base, brand }: { base: Base; brand: Brand }) {
       {tab === "near" ? <>
         <PlaceSearch label={t`看哪里的站`} placeholder={t`看别处的站，输入地名`} onPick={goTo} />
         <div className="timeline-filters-row" role="group" aria-label={t`站点种类`}>
-          {KINDS.map(kind => <button key={kind} type="button" aria-pressed={kinds.has(kind)} className={"timeline-preset" + (kinds.has(kind) ? " active" : "")} onClick={() => toggle(kind)}>{STATION_KINDS[kind].label}</button>)}
+          {KINDS.map(kind => <button key={kind} type="button" aria-pressed={kinds.has(kind)} className={"timeline-preset" + (kinds.has(kind) ? " active" : "")} onClick={() => toggle(kind)}><i aria-hidden="true" style={{ background: STATION_KINDS[kind].color }} />{STATION_KINDS[kind].label}</button>)}
           <button type="button" aria-pressed={openOnly} className={"timeline-preset" + (openOnly ? " active" : "")} onClick={() => setOpenOnly(!openOnly)}>{t`只看能用的`}</button>
         </div>
         {problem && <p className="problem" role="alert">{problem}</p>}
@@ -239,10 +251,10 @@ function Explorer({ base, brand }: { base: Base; brand: Brand }) {
           {rows.map(station => {
             const open = station.id === picked?.id, visits = station.kind === "swap" ? base.visits.get(stationKey(station.name)) : undefined;
             const swap = open && found ? swapBeside(station, found.stations) : null;
-            return <li key={station.id} className={open ? "picked" : undefined}>
+            return <li key={station.id} className={open ? onMap ? "picked from-map" : "picked" : undefined}>
               <button type="button" aria-expanded={open} onClick={() => pick(station, true)}><span>{station.name}</span>
                 <small>{[STATION_KINDS[station.kind].label, kmText(station.km), visits && t`去过 ${visits} 次`].filter(Boolean).join(" · ")}{station.closed && <b className="station-closed">{fromServer(station.closed)}</b>}</small></button>
-              {open && <StationFacts id={station.id} swap={station.kind === "swap"} point={station} tags={station.tags} hours={station.hours}
+              {open && <StationFacts id={station.id} swap={station.kind === "swap"} point={station} tags={station.tags} hours={station.hours} onArchive={visits ? () => { askStation({ name: station.name }); onArchive(); } : undefined}
                 beside={swap && { name: swap.name.replace(/\s*蔚来换电站$/, "") + (swap.closed ? t`（${fromServer(swap.closed)}）` : ""), open: () => goBeside(swap) }} />}
             </li>;
           })}
@@ -275,8 +287,8 @@ function Explorer({ base, brand }: { base: Base; brand: Brand }) {
   </div>;
 }
 
-export function StationsPage({ brand, stamp }: { brand: Brand; stamp: unknown }) {
+export function StationsPage({ brand, stamp, onArchive }: { brand: Brand; stamp: unknown; /** 打开换电档案 */ onArchive: () => void }) {
   const { data, error } = useLoaded(load, stamp);
   if (!data) return <LoadNote error={error} />;
-  return <div className="statistics places">{error && <LoadNote error={error} kept />}<section className="stat-chart"><Explorer base={data} brand={brand} /></section></div>;
+  return <div className="statistics places">{error && <LoadNote error={error} kept />}<section className="stat-chart"><Explorer base={data} brand={brand} onArchive={onArchive} /></section></div>;
 }

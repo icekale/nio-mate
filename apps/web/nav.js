@@ -5,7 +5,7 @@ import { reaches } from './access.js';
 export const pageLabels = {
   home: t`车辆概览`, companion: t`老伙伴`, dispatch: t`车辆调度`, updates: t`软件更新`,
   drives: t`行程记录`, trips: t`行程地图`, timeline: t`记录时间线`, places: t`地点与足迹`, geofences: t`地理围栏`, journeys: t`旅途`, camping: t`露营记录`,
-  stations: t`加电地图`, orders: t`服务订单`, swaps: t`换电档案`, energy: t`能源`, battery: t`电池与续航`,
+  energy: t`充换电记录`, stations: t`加电地图`, swaps: t`换电档案`, battery: t`电池与续航`, orders: t`服务订单`,
   stats: t`统计总览`, trends: t`历史趋势`, achievements: t`成就与海报`,
   checkin: t`积分签到`, tasks: t`自动任务`, stock: t`库存提醒`,
   sync: t`同步与设置`, settings: t`车辆与电池`, account: t`我的账号`, app: t`应用更新`,
@@ -14,7 +14,7 @@ export const pageLabels = {
 export const navGroups = [
   { id: 'overview', label: t`概览`, pages: ['home', 'companion', 'dispatch', 'updates'] },
   { id: 'trips', label: t`行程`, pages: ['drives', 'trips', 'timeline', 'places', 'geofences', 'journeys', 'camping'] },
-  { id: 'energy', label: t`补能‖导航`, pages: ['orders', 'stations', 'swaps', 'energy', 'battery'] },
+  { id: 'energy', label: t`补能‖导航`, pages: ['energy', 'stations', 'swaps', 'battery', 'orders'] },
   { id: 'stats', label: t`统计`, pages: ['stats', 'trends', 'achievements'] },
   { id: 'rewards', label: t`福利`, pages: ['checkin', 'tasks', 'stock'] },
   { id: 'settings', label: t`设置`, pages: ['sync', 'settings', 'account', 'app'] },

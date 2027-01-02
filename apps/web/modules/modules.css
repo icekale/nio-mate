@@ -463,7 +463,7 @@ html.desktop { --gutter: 28px; --page-width: 1264px; --control-height: 28px; --c
   .desktop .drive-end-swatch { background: #c2703a; }
 }
 
-/* ---------- 列表和详情（行程记录、能源） ---------- */
+/* ---------- 列表和详情（行程记录、充换电记录） ---------- */
 
 .split-layout {
   display: grid;
@@ -559,7 +559,7 @@ html.desktop { --gutter: 28px; --page-width: 1264px; --control-height: 28px; --c
 .drive-join .detail-actions { margin-top: 10px; }
 .drive-join .form-status:empty { display: none; }
 
-/* 能源 */
+/* 充换电记录 */
 .record-row > .badge { flex: none; min-height: 20px; }
 .records-page .segmented { flex: none; }
 .detail-head .detail-tags { margin-top: 8px; }
@@ -814,8 +814,9 @@ html.desktop { --gutter: 28px; --page-width: 1264px; --control-height: 28px; --c
 @media (max-width: 860px) {
   .split-layout { grid-template-columns: 1fr; }
   .list-panel { position: static; max-height: none; }
-  /* 手机上列表随整页滚动，点开一条后整屏看详情 */
+  /* 手机上列表随整页滚动，点开一条后整屏看详情。月度明细排在列表前面，不用滚过全部记录 */
   .record-list { overflow: visible; }
+  .split-layout { order: 1; }
   .split-layout > .detail-panel { display: none; }
   .page.detail-open { padding-top: 0; }
   .detail-open > :not(.split-layout), .detail-open .list-panel { display: none; }
@@ -835,7 +836,7 @@ html.desktop { --gutter: 28px; --page-width: 1264px; --control-height: 28px; --c
   html:not(.desktop) .field :is(input, select, textarea) { font-size: 1rem; }
   .energy-totals dl { grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 10px 14px; }
   .energy-totals .link-button { display: block; min-height: 28px; margin-top: 6px; }
-  .energy-totals:not(.noted) .inline-note { display: none; }
+  .energy-totals:not(.noted) .inline-note, .energy-totals:not(.noted) ~ .energy-months > .chart-note { display: none; }
   .energy-totals dd:not(.inline-note) { font-size: 1.125rem; }
   .records-page :is(.page-head, .page-tools) { flex-wrap: nowrap; }
   .records-page .page-tools { flex: none; gap: 8px; }

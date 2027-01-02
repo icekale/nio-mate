@@ -152,6 +152,8 @@ export function Workspace({ section, navigate, revision, settingsPart = null, on
   const [named, setNamed] = useState<{ at: string; name: string }>();
   const [look, setLook] = useState(readUiLook);
   const [showAll, setShowAll] = useState(false);
+  /** 服务订单里正在看维保记录 */
+  const [recordsTab, setRecordsTab] = useState(false);
   const [brand, setBrand] = useState<Brand>("nio");
   useEffect(() => { void fetchBrand().then(setBrand); }, []);
   const request = useRef(0);
@@ -234,6 +236,7 @@ export function Workspace({ section, navigate, revision, settingsPart = null, on
     return !!stock;
   };
   const isOrders = section === "orders";
+  const records = data?.maintenance?.length ? data.maintenance : null, onRecords = !!records && recordsTab;
   const target = refreshTarget(section);
   const current = position && isValidGps(position.latitude, position.longitude)
     ? { ...mapCoordsFromGcj02(position.latitude, position.longitude), ts: position.sample_time || status?.soc_status.sample_time || Date.now() } : null;
@@ -284,8 +287,8 @@ export function Workspace({ section, navigate, revision, settingsPart = null, on
     {section === "achievements" && data && <Achievements stamp={data} />}
     {section === "places" && data && <Places stamp={data} />}
     {section === "geofences" && data && <Geofences stamp={data} />}
-    {section === "stations" && data && <Stations brand={brand} stamp={data} />}
-    {section === "swaps" && data && <Swaps stamp={data} />}
+    {section === "stations" && data && <Stations brand={brand} stamp={data} onArchive={() => navigate("swaps")} />}
+    {section === "swaps" && data && <Swaps stamp={data} onMap={() => navigate("stations")} />}
     {section === "battery" && data && <Battery stamp={data} />}
     {section === "trends" && data && <Trends stamp={data} />}
     {section === "app" && data && <AppUpdate />}
@@ -294,8 +297,11 @@ export function Workspace({ section, navigate, revision, settingsPart = null, on
       onOpenSwitches={may("admin") && data.rewardsBrand === "nio" ? () => navigate("checkin") : undefined} />}
     {isOrders && data && <>
       {!error && data.orderMeta?.error && <p className="problem">{data.orderMeta.error}</p>}
-      {data.maintenance?.length ? <Maintenance initial={data.maintenance} cars={data.cars} /> : null}
-      {data.orders ? <Orders data={data.orders} cars={data.cars} /> : <p className="empty-state">{t`${workspaceKey ? t`点击“刷新订单”` : t`点击工具栏的刷新按钮或按 ⌘R`}读取当前账号的服务记录。`}</p>}
+      {records && <div className="page-tabs" role="group" aria-label={t`服务订单`}>{([[false, t`全部订单`], [true, t`维保记录`]] as const).map(([tab, label]) =>
+        <button key={label} type="button" aria-pressed={onRecords === tab} onClick={() => setRecordsTab(tab)}>{label}</button>)}</div>}
+      {/* 切换时只藏起来，填了一半的费用和搜索的字都还在 */}
+      {records && <div hidden={!onRecords}><Maintenance initial={records} cars={data.cars} /></div>}
+      <div hidden={onRecords}>{data.orders ? <Orders data={data.orders} cars={data.cars} /> : <p className="empty-state">{t`${workspaceKey ? t`点击“刷新订单”` : t`点击工具栏的刷新按钮或按 ⌘R`}读取当前账号的服务记录。`}</p>}</div>
     </>}
     {section === "sync" && data && <Settings part={settingsPart} onPart={next => onSettingsPart?.(next)} brand={brand}
       vehicleMeta={data.meta} orderMeta={data.orderMeta} log={data.log} onImported={load}

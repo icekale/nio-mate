@@ -46,8 +46,8 @@ const PRIMARY_ROUTES = new Set(['energy', 'drives', 'states', 'updates', 'settin
 function noEnergyFilters() {
   return { kind: 'all', range: '', from: '', to: '', text: '', pages: 1, scrolled: 0 };
 }
-/** `months` 为月度明细列出几个月；`notes` 为手机上展开了汇总的说明；`drafts` 是没有保存的费用和备注 */
-const energyUi = { selectedId: null, months: 12, notes: false, open: false, listAt: 0, drafts: new Map(), ...noEnergyFilters() };
+/** `allMonths` 为月度明细列出了全部月份；`notes` 为手机上展开了汇总的说明；`drafts` 是没有保存的费用和备注 */
+const energyUi = { selectedId: null, allMonths: false, notes: false, open: false, listAt: 0, drafts: new Map(), ...noEnergyFilters() };
 /** 行程列表没有筛选时的样子；`range` 是快捷的时间范围，只有自选日期时用 `from` 和 `to`；`pages` 为已经列出几页，`scrolled` 为列表滚到哪里 */
 function noDriveFilters() {
   return { category: 'all', range: '', from: '', to: '', text: '', km: ['', ''], speed: ['', ''], per100: ['', ''], pages: 1, scrolled: 0 };
@@ -128,6 +128,11 @@ function formatKwh(value) {
   const number = finiteNumber(value);
   // 不到 1 度时多留一位，短途能耗不会变成 0
   return number === null ? '—' : formatNumber(number, Math.abs(number) < 1 ? 2 : 1) + ' kWh';
+}
+
+/** 充进去和换来的电写「度」，行程的能耗和电耗写 kWh */
+function formatDegrees(value) {
+  return finiteNumber(value) === null ? '—' : t`${formatKwh(value).replace(' kWh', '')} 度`;
 }
 
 function formatPercent(value) {
@@ -778,7 +783,7 @@ const sessionTitle = session => session.stationName || session.geofenceName || (
 
 /** 补能记录：左边按月分组，右边是费用、曲线和依据 */
 async function renderEnergyPage(ctx, info, reset) {
-  if (reset) Object.assign(energyUi, { selectedId: null, open: false, months: 12, ...noEnergyFilters() }, info.source === 'orders' ? { kind: 'swap' } : null);
+  if (reset) Object.assign(energyUi, { selectedId: null, open: false, allMonths: false, ...noEnergyFilters() }, info.source === 'orders' ? { kind: 'swap' } : null);
   const noticeEl = noticeBox();
   let all = [];
 
@@ -835,7 +840,7 @@ async function renderEnergyPage(ctx, info, reset) {
   const figuresEl = make('dl', {});
   // 手机上先只列四个数字，免得记录被挤到第二屏
   const notesBtn = make('button', { type: 'button', class: 'link-button', on: { click: () => { energyUi.notes = !energyUi.notes; showNotes(); } } });
-  const totalsEl = make('section', { class: 'panel energy-totals', 'aria-label': t`能源汇总` }, figuresEl, notesBtn);
+  const totalsEl = make('section', { class: 'panel energy-totals', 'aria-label': t`充换电汇总` }, figuresEl, notesBtn);
   const showNotes = () => {
     totalsEl.classList.toggle('noted', energyUi.notes);
     notesBtn.setAttribute('aria-expanded', String(energyUi.notes));
@@ -850,13 +855,13 @@ async function renderEnergyPage(ctx, info, reset) {
     headOf(month) {
       const [year, number] = month.split('-').map(Number);
       const { count, energy, cost, guessed } = months.get(month);
-      return { title: t`${(month.slice(0, 4) === today().slice(0, 4) ? '' : t`${year} 年 ‖接月份`)}${number} 月`, note: [...(guessed ? [] : [t`${count} 次‖补能`]), ...(energy ? [formatKwh(energy)] : []), formatCost(cost)].join(' · ') };
+      return { title: t`${(month.slice(0, 4) === today().slice(0, 4) ? '' : t`${year} 年 ‖接月份`)}${number} 月`, note: [...(guessed ? [] : [t`${count} 次‖补能`]), ...(energy ? [formatDegrees(energy)] : []), formatCost(cost)].join(' · ') };
     },
     draw: drawSession,
     empty: () => [emptyCard(t`暂无详情`, all.length ? t`调整筛选条件后再查看。` : t`充电或换电后再来查看。`)],
   });
   ctx.container.append(make('div', { class: 'page records-page' },
-    pageHeader(t`能源`, t`每次充电和换电的电量和费用。`, { onRefresh: () => { notifyParent('refresh-state'); void records.refresh(true); }, actions: [exportBtn] }),
+    pageHeader(t`充换电记录`, t`每次充电和换电的电量和费用。`, { onRefresh: () => { notifyParent('refresh-state'); void records.refresh(true); }, actions: [exportBtn] }),
     records.alertEl,
     noticeEl,
     placeList,
@@ -869,7 +874,7 @@ async function renderEnergyPage(ctx, info, reset) {
     make('section', { class: 'panel energy-months', 'aria-labelledby': 'energy-monthly-heading' },
       make('div', { class: 'panel-head' }, make('h2', { id: 'energy-monthly-heading', text: t`月度明细` })),
       monthlyEl,
-      make('p', { class: 'chart-note', text: t`按行程推算的充电不算次数，有推算的月份，充电一列写度数。均价只算电量和费用都知道的充电和换电，免费换电按 0 元算。用权益或优惠抵扣的换电，列表里写原价，合计只算实付。月份按北京时间。` }))));
+      make('p', { class: 'chart-note', text: t`按行程推算的充电不算次数，有推算的月份，充电一列写度数。均价只算电量和费用都知道的充电和换电，免费换电按 0 元算。只抵扣了一部分的换电，列表里写原价，合计只算实付。月份按北京时间。` }))));
 
   /* ---------- 汇总 ---------- */
 
@@ -880,24 +885,25 @@ async function renderEnergyPage(ctx, info, reset) {
     const unpriced = sessions.filter(session => finiteNumber(session.cost) === null).length;
     figuresEl.replaceChildren(...[
       [guessed ? t`次数（不含推算）` : t`次数`, formatCount(count), split(part => part.count, formatCount)],
-      [t`电量‖度数`, formatKwh(energy), split(part => part.energy, formatKwh), guessed && t`含推算的充电`],
-      [t`费用`, formatCost(cost), average === null ? '' : t`均价 ¥${average.toFixed(2)}/kWh`, split(part => part.cost, formatCost), unpriced && (guessed ? t`有些没有费用记录` : t`${unpriced} 次没有费用记录`)],
+      [t`电量‖度数`, formatDegrees(energy), split(part => part.energy, formatDegrees), guessed && t`含推算的充电`],
+      [t`费用`, formatCost(cost), average === null ? '' : t`平均每度 ¥${average.toFixed(2)}`, split(part => part.cost, formatCost), unpriced && (guessed ? t`有些没有费用记录` : t`${unpriced} 次没有费用记录`)],
       [t`时长`, minutes ? formatDurationMin(minutes) : '—', minutes ? split(part => part.minutes, formatDurationMin) : '', guessed && t`不含推算的充电`],
     ].map(([name, value, ...notes]) => make('div', {}, make('dt', { text: name }), make('dd', { text: value }),
       notes.filter(Boolean).map(text => make('dd', { class: 'inline-note', text })))));
   }
 
   function renderMonthly() {
-    const rows = [...months].slice(0, energyUi.months);
+    // 手机上它在列表前面，先列三个月
+    const rows = [...months].slice(0, energyUi.allMonths ? undefined : narrow.matches ? 3 : 12);
     if (!rows.length) return void monthlyEl.replaceChildren(emptyCard(t`暂无月度数据`, filtering() ? t`当前筛选条件下没有可汇总的月份。` : t`产生补能记录后，这里会按月汇总。`));
     monthlyEl.replaceChildren(responsiveTable(
       [{ label: t`月份` }, { label: t`次数`, align: 'right' }, { label: t`充电`, align: 'right' }, { label: t`换电`, align: 'right' }, { label: t`电量‖度数`, align: 'right' }, { label: t`费用`, align: 'right' }],
       rows.map(([month, { count, energy, cost, charge, swap, guessed }]) => [
         { index: 0, content: month }, { index: 1, content: formatCount(count) },
         { index: 2, content: guessed ? t`约 ${formatNumber(charge.energy, 0)} 度` : formatCount(charge.count), className: 'num charge-text' }, { index: 3, content: formatCount(swap.count), className: 'num swap-text' },
-        { index: 4, content: formatKwh(energy) }, { index: 5, content: formatCost(cost) },
+        { index: 4, content: formatDegrees(energy) }, { index: 5, content: formatCost(cost) },
       ]), true),
-    ...(rows.length < months.size ? [make('button', { type: 'button', class: 'btn', text: t`列出全部 ${months.size} 个月`, on: { click: () => { energyUi.months = Infinity; renderMonthly(); } } })] : []));
+    ...(rows.length < months.size ? [make('button', { type: 'button', class: 'btn', text: t`列出全部 ${months.size} 个月`, on: { click: () => { energyUi.allMonths = true; renderMonthly(); } } })] : []));
   }
 
   /* ---------- 列表 ---------- */
@@ -905,10 +911,11 @@ async function renderEnergyPage(ctx, info, reset) {
   function rowParts(session) {
     const guessed = session.source === 'trips';
     const full = swapPrice(session, session.cost);
+    const free = session.kind === 'swap' && session.cost === 0;
     const facts = [
       t`${Number(dayKey(session.startAt).slice(8))} 日 ${timeSpan(session)}${(guessed ? t` 之间` : '')}`,
       ...(finiteNumber(session.durationMin) === null ? [] : [formatDurationMin(session.durationMin)]),
-      finiteNumber(session.energyKwh) === null ? t`电量未知` : formatKwh(session.energyKwh),
+      finiteNumber(session.energyKwh) === null ? t`电量未知` : formatDegrees(session.energyKwh),
       ...(finiteNumber(session.startSoc) === null || finiteNumber(session.endSoc) === null ? [] : [formatNumber(session.startSoc, 0) + '% → ' + formatNumber(session.endSoc, 0) + '%']),
     ];
     const tag = guessed ? t`推算` : session.confidence === 'low' ? CONFIDENCE_LABEL.low : '';
@@ -917,11 +924,11 @@ async function renderEnergyPage(ctx, info, reset) {
       make('span', { class: 'record-main' },
         make('span', { class: 'record-line' },
           make('strong', { class: 'record-title', text: sessionTitle(session) }),
-          finiteNumber(session.cost) === null ? make('span', { class: 'record-side none', text: t`没有费用记录` }) : make('strong', { class: 'record-side', text: formatCost(full ? full.price : session.cost) })),
+          finiteNumber(session.cost) === null ? make('span', { class: 'record-side none', text: t`没有费用记录` }) : make('strong', { class: 'record-side', text: free ? t`免费` : formatCost(full ? full.price : session.cost) })),
         make('span', { class: 'record-line' },
           make('span', { class: 'record-meta', text: factLine(facts) }),
           tag ? badge(tag, guessed ? 'neutral' : 'warn') : null),
-        full ? make('span', { class: 'record-meta', text: t`${full.kind}抵扣，实付 ${formatCost(session.cost)}` }) : null,
+        full ? make('span', { class: 'record-meta', text: free ? t`${full.kind}抵扣，原价 ${formatCost(full.price)}` : t`${full.kind}抵扣，实付 ${formatCost(session.cost)}` }) : null,
         session.notes ? make('span', { class: 'record-meta record-note', text: session.notes }) : null),
     ];
   }
@@ -969,7 +976,7 @@ async function renderEnergyPage(ctx, info, reset) {
       guessed ? make('p', { class: 'detail-source', text: t`本应用当时没有记录到这次充电。它是按前后两段行程的电量推算的：中间没开车的几次充电算作一次，准确时间不知道。地点是前一段行程的终点，费用按那里的围栏电价估算，可以改成实际金额。` }) : null,
       ordered ? make('p', { class: 'detail-source', text: t`本应用当时没有记录到这次充电，时间、地点和费用来自充电订单。${energy === null ? t`充了多少度不知道。` : t`度数按前后两段行程的电量算。`}` }) : null,
       metricList([
-        [(charge ? t`充入` : t`增加‖换电`) + (session.energySource === 'soc_delta' && energy !== null ? t`（估算）` : ''), formatKwh(energy).replace(' kWh', ''), energy === null ? '' : 'kWh'],
+        [(charge ? t`充入` : t`增加‖换电`) + (session.energySource === 'soc_delta' && energy !== null ? t`（估算）` : ''), formatKwh(energy).replace(' kWh', ''), energy === null ? '' : t`度`],
         [full ? t`实付` : t`费用`, formatCost(session.cost)],
         // 手机上第三列能撑开，长的放在那里
         socMetric(session),
@@ -1145,7 +1152,7 @@ async function renderEnergyPage(ctx, info, reset) {
           responsiveTable([{ label: '' }, { label: t`这次`, align: 'right' }, { label: t`对比`, align: 'right' }], [
             row(t`电量`, item => formatSocPair(item.startSoc, item.endSoc)),
             row(t`时长`, item => formatDurationMin(item.durationMin)),
-            row(t`充入（估算）`, item => formatKwh(item.energyKwh)),
+            row(t`充入（估算）`, item => formatDegrees(item.energyKwh)),
             row(t`平均功率`, average),
             row(t`最大功率`, item => formatPowerW(item.maxPowerW)),
             row(t`费用`, item => formatCost(item.cost)),
