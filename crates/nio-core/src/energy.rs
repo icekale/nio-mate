@@ -5,6 +5,7 @@
 
 use serde::{Deserialize, Serialize};
 
+use crate::date::{local_day_key, SHANGHAI_OFFSET_MS};
 use crate::parking::ParkingRule;
 use crate::tariff::{average_price, Tariff};
 use crate::vehicle_log::{
@@ -170,6 +171,9 @@ pub struct GeofenceRecord {
     /// Time-of-use prices; when empty `cost_per_kwh` always applies.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub tariffs: Vec<Tariff>,
+    /// Charging costs nothing here. Without it and without any price the cost is not known.
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub free: bool,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub parking: Option<ParkingRule>,
     /// Tell the owner when the car arrives or leaves.
@@ -552,7 +556,24 @@ pub fn calculate_geofence_cost(
     round2(energy * kwh_rate + minutes * minute_rate + fee)
 }
 
+impl GeofenceRecord {
+    /// Whether the owner said what charging costs here at that time.
+    fn has_price(&self, at: i64) -> bool {
+        let day = local_day_key(at, SHANGHAI_OFFSET_MS);
+        let started = |from: &String| *from <= day;
+        self.free
+            || [self.cost_per_kwh, self.cost_per_minute, self.session_fee]
+                .iter()
+                .any(|price| *price > 0.0)
+            || self
+                .tariffs
+                .iter()
+                .any(|tariff| tariff.from.as_ref().is_none_or(started))
+    }
+}
+
 /// Like [`calculate_geofence_cost`], with the fence's time-of-use prices applied to the session.
+/// `None` when no price was entered, which is not the same as free.
 pub fn session_geofence_cost(
     fence: &GeofenceRecord,
     energy_kwh: Option<f64>,
@@ -560,10 +581,13 @@ pub fn session_geofence_cost(
     start_at: i64,
     end_at: Option<i64>,
     samples: &[EnergySample],
-) -> f64 {
+) -> Option<f64> {
+    if !fence.has_price(start_at) {
+        return None;
+    }
     let duration = duration_min.map(|value| value as f64);
     if fence.tariffs.is_empty() || energy_kwh.is_none() {
-        return calculate_geofence_cost(energy_kwh, duration, fence);
+        return Some(calculate_geofence_cost(energy_kwh, duration, fence));
     }
     let cost_per_kwh = average_price(
         &fence.tariffs,
@@ -576,7 +600,7 @@ pub fn session_geofence_cost(
         cost_per_kwh,
         ..fence.clone()
     };
-    calculate_geofence_cost(energy_kwh, duration, &priced)
+    Some(calculate_geofence_cost(energy_kwh, duration, &priced))
 }
 
 /// Cost precedence: manual > order > geofence > none.
@@ -662,6 +686,7 @@ mod tests {
             cost_per_minute: 0.0,
             session_fee: 0.0,
             tariffs: Vec::new(),
+            free: false,
             parking: None,
             notify: false,
             notes: None,
@@ -820,6 +845,35 @@ mod tests {
         assert_eq!(segments[0].confidence, Confidence::Medium);
         assert_eq!(segments[1].confidence, Confidence::Low);
         assert_eq!(segments[1].energy_kwh, None);
+    }
+
+    #[test]
+    fn a_geofence_without_a_price_does_not_know_the_cost() {
+        let base = 1_780_000_000_000; // 2026-05-29 in Shanghai
+        let cost = |fence: &GeofenceRecord| {
+            session_geofence_cost(fence, Some(10.0), Some(30), base, Some(base + MIN), &[])
+        };
+        let mut home = fence("a", 31.2, 121.4, 500.0);
+        assert_eq!(cost(&home), None);
+        home.free = true;
+        assert_eq!(cost(&home), Some(0.0));
+        home.free = false;
+        home.session_fee = 2.0;
+        assert_eq!(cost(&home), Some(2.0));
+
+        // Nobody said what it cost before the first price began.
+        home.session_fee = 0.0;
+        let tariff = |from: Option<&str>| crate::tariff::Tariff {
+            from: from.map(str::to_string),
+            cost_per_kwh: 0.5,
+            periods: Vec::new(),
+        };
+        home.tariffs = vec![tariff(Some("2026-06-01"))];
+        assert_eq!(cost(&home), None);
+        home.tariffs = vec![tariff(Some("2026-05-01"))];
+        assert_eq!(cost(&home), Some(5.0));
+        home.tariffs = vec![tariff(None)];
+        assert_eq!(cost(&home), Some(5.0));
     }
 
     #[test]

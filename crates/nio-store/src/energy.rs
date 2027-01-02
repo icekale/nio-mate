@@ -86,6 +86,7 @@ pub struct GeofenceInput {
     pub cost_per_minute: Option<f64>,
     pub session_fee: Option<f64>,
     pub tariffs: Option<Vec<Tariff>>,
+    pub free: Option<bool>,
     pub parking: Option<ParkingRule>,
     pub notify: Option<bool>,
     pub notes: Option<String>,
@@ -225,6 +226,7 @@ struct NormalizedGeofence {
     cost_per_minute: f64,
     session_fee: f64,
     tariffs: Vec<Tariff>,
+    free: bool,
     parking: Option<ParkingRule>,
     notify: bool,
     notes: Option<String>,
@@ -291,18 +293,27 @@ fn normalize_geofence_input(input: &GeofenceInput) -> Result<NormalizedGeofence>
     if input.parking.as_ref().is_some_and(|rule| !rule.is_valid()) {
         return Err(invalid_geofence());
     }
+    let tariffs = normalize_tariffs(input.tariffs.clone().unwrap_or_default())
+        .ok_or_else(invalid_geofence)?;
+    let (cost_per_kwh, cost_per_minute, session_fee) = (
+        rate(input.cost_per_kwh)?,
+        rate(input.cost_per_minute)?,
+        rate(input.session_fee)?,
+    );
+    let priced = cost_per_kwh > 0.0 || cost_per_minute > 0.0 || session_fee > 0.0;
     Ok(NormalizedGeofence {
+        // A price says more than the mark, which may be left from before.
+        free: input.free.unwrap_or(false) && !priced && tariffs.is_empty(),
         parking: input.parking.clone(),
         notify: input.notify.unwrap_or(false),
         name: name.to_string(),
         lat,
         lng,
         radius_m,
-        cost_per_kwh: rate(input.cost_per_kwh)?,
-        cost_per_minute: rate(input.cost_per_minute)?,
-        session_fee: rate(input.session_fee)?,
-        tariffs: normalize_tariffs(input.tariffs.clone().unwrap_or_default())
-            .ok_or_else(invalid_geofence)?,
+        cost_per_kwh,
+        cost_per_minute,
+        session_fee,
+        tariffs,
         notes,
     })
 }
@@ -320,6 +331,7 @@ fn row_to_geofence(row: &rusqlite::Row<'_>) -> rusqlite::Result<GeofenceRecord> 
         cost_per_minute: row.get::<_, Option<f64>>(8)?.unwrap_or(0.0),
         session_fee: row.get::<_, Option<f64>>(9)?.unwrap_or(0.0),
         tariffs: Vec::new(),
+        free: false,
         parking: None,
         notify: false,
         notes: row.get(10)?,
@@ -442,7 +454,7 @@ fn load_geofences(
     let rows = stmt.query_map(params![profile, vehicle_id], row_to_geofence)?;
     let mut fences = rows.collect::<rusqlite::Result<Vec<_>>>()?;
     let mut stmt = conn.prepare(
-        "SELECT geofence_id, tariffs, parking, notify FROM geofence_rules WHERE profile = ?1 AND vehicle_id = ?2",
+        "SELECT geofence_id, tariffs, parking, notify, free FROM geofence_rules WHERE profile = ?1 AND vehicle_id = ?2",
     )?;
     let mut rows = stmt.query(params![profile, vehicle_id])?;
     while let Some(row) = rows.next()? {
@@ -453,9 +465,32 @@ fn load_geofences(
             let parking: Option<String> = row.get(2)?;
             fence.parking = parking.and_then(|text| serde_json::from_str(&text).ok());
             fence.notify = row.get(3)?;
+            fence.free = row.get(4)?;
         }
     }
     Ok(fences)
+}
+
+/// Before geofences could be marked as free, a charge in one without a price was stored as ¥0. It is
+/// not known what it cost, by the same rule as `session_geofence_cost`.
+pub(crate) fn forget_unpriced_costs(conn: &Connection) -> Result<()> {
+    conn.execute(
+        "UPDATE energy_sessions SET geofence_cost = NULL,
+            cost = CASE cost_source WHEN 'geofence' THEN NULL ELSE cost END,
+            cost_source = CASE cost_source WHEN 'geofence' THEN 'none' ELSE cost_source END
+         WHERE geofence_cost = 0 AND EXISTS (
+            SELECT 1 FROM geofences AS fence
+            LEFT JOIN geofence_rules AS rule ON rule.geofence_id = fence.id
+            WHERE fence.id = energy_sessions.geofence_id
+              AND COALESCE(fence.cost_per_kwh, 0) <= 0 AND COALESCE(fence.cost_per_minute, 0) <= 0
+              AND COALESCE(fence.session_fee, 0) <= 0 AND COALESCE(rule.free, 0) = 0
+              AND NOT EXISTS (
+                SELECT 1 FROM json_each(IIF(json_valid(rule.tariffs), rule.tariffs, '[]')) AS tariff
+                WHERE COALESCE(tariff.value ->> '$.from', '')
+                    <= date(energy_sessions.start_at / 1000 + 28800, 'unixepoch')))",
+        [],
+    )?;
+    Ok(())
 }
 
 fn save_geofence_rules(conn: &Connection, fence: &GeofenceRecord) -> Result<()> {
@@ -467,11 +502,11 @@ fn save_geofence_rules(conn: &Connection, fence: &GeofenceRecord) -> Result<()> 
         .transpose()
         .map_err(|_| invalid_geofence())?;
     conn.execute(
-        "INSERT INTO geofence_rules (geofence_id, profile, vehicle_id, tariffs, parking, updated_at, notify)
-         VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7)
+        "INSERT INTO geofence_rules (geofence_id, profile, vehicle_id, tariffs, parking, updated_at, notify, free)
+         VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8)
          ON CONFLICT(geofence_id) DO UPDATE SET
             tariffs = excluded.tariffs, parking = excluded.parking,
-            updated_at = excluded.updated_at, notify = excluded.notify",
+            updated_at = excluded.updated_at, notify = excluded.notify, free = excluded.free",
         params![
             fence.id,
             fence.profile,
@@ -479,7 +514,8 @@ fn save_geofence_rules(conn: &Connection, fence: &GeofenceRecord) -> Result<()> 
             tariffs,
             parking,
             fence.updated_at,
-            fence.notify
+            fence.notify,
+            fence.free
         ],
     )?;
     Ok(())
@@ -1264,6 +1300,7 @@ impl Store {
             cost_per_minute: normalized.cost_per_minute,
             session_fee: normalized.session_fee,
             tariffs: normalized.tariffs,
+            free: normalized.free,
             parking: normalized.parking,
             notify: normalized.notify,
             notes: normalized.notes,
@@ -1327,6 +1364,7 @@ impl Store {
         record.cost_per_minute = next.cost_per_minute;
         record.session_fee = next.session_fee;
         record.tariffs = next.tariffs;
+        record.free = next.free;
         record.parking = next.parking;
         record.notify = next.notify;
         record.notes = next.notes;
@@ -1421,7 +1459,7 @@ impl Store {
                     }
                     _ => Vec::new(),
                 };
-                let geofence_cost = fence.map(|fence| {
+                let geofence_cost = fence.and_then(|fence| {
                     session_geofence_cost(fence, energy_kwh, duration_min, start, end, &samples)
                 });
                 let (cost, cost_source) = effective_cost(manual_cost, order_cost, geofence_cost);
@@ -1653,7 +1691,7 @@ impl Store {
                     }
                 }
                 let fence = match_geofence(&fences, segment.lat, segment.lng);
-                let geofence_cost = fence.map(|fence| {
+                let geofence_cost = fence.and_then(|fence| {
                     session_geofence_cost(
                         fence,
                         segment.energy_kwh,
@@ -2156,7 +2194,7 @@ impl Store {
         let duration_min = duration_min_of(create_at, end_at);
         let confidence = swap_confidence(finish_at.is_some(), has_soc_bracket);
         let fence = match_geofence(fences, lat, lng);
-        let geofence_cost = fence.map(|fence| {
+        let geofence_cost = fence.and_then(|fence| {
             session_geofence_cost(fence, energy_kwh, duration_min, create_at, end_at, &[])
         });
         let (cost, cost_source) = effective_cost(manual_cost, order_cost, geofence_cost);
@@ -2255,7 +2293,7 @@ impl Store {
         let fences = load_geofences(&self.conn, profile, vehicle_id)?;
         let fence = match_geofence(&fences, existing.lat, existing.lng);
         let samples = load_samples(&self.conn, profile, vehicle_id, id)?;
-        let geofence_cost = fence.map(|fence| {
+        let geofence_cost = fence.and_then(|fence| {
             session_geofence_cost(
                 fence,
                 existing.energy_kwh,

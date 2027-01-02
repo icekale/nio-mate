@@ -45,6 +45,5 @@ test("maps show the next level's tiles at half size, in both kinds of map", () =
   assert.ok(Math.min(...tiles.map(({ x }) => x)) <= 0 && Math.max(...tiles.map(({ x }) => x)) + TILE_SIZE >= width);
   assert.ok(Math.min(...tiles.map(({ y }) => y)) <= 0 && Math.max(...tiles.map(({ y }) => y)) + TILE_SIZE >= height);
   const styles = fs.readFileSync(new URL("../../apps/web/modules/modules.css", import.meta.url), "utf8");
-  for (const name of ["map-tiles", "pick-tiles"])
-    assert.match(styles, new RegExp(`\\.${name} img \\{[^}]*width: ${TILE_SIZE}px; height: ${TILE_SIZE}px;`));
+  assert.match(styles, new RegExp(`\\.map-tiles img \\{[^}]*width: ${TILE_SIZE}px; height: ${TILE_SIZE}px;`));
 });

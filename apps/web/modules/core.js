@@ -357,7 +357,6 @@ export function resolveRoute(rawHash) {
     case 'drives':
     case 'states':
     case 'updates':
-    case 'geofences':
     case 'settings':
       return { route: raw, source: raw };
     case 'trips':
@@ -368,8 +367,6 @@ export function resolveRoute(rawHash) {
       return { route: 'energy', source: 'orders' };
     case 'sync':
       return { route: 'settings', source: 'sync' };
-    case 'geo':
-      return { route: 'geofences', source: 'geo' };
     case 'log':
       return { route: 'log', source: 'log' };
     case 'details':
@@ -796,11 +793,6 @@ export function toWorld(lat, lng) {
   const point = wgs84ToGcj02(lng, lat);
   const sin = Math.sin(point.lat * RAD);
   return { x: (point.lng + 180) / 360, y: 0.5 - Math.log((1 + sin) / (1 - sin)) / (4 * Math.PI) };
-}
-
-/** `toWorld` 的反向换算 */
-export function fromWorld(x, y) {
-  return mapCoordsFromGcj02(Math.atan(Math.sinh(Math.PI * (1 - 2 * y))) / RAD, x * 360 - 180);
 }
 
 /** 盖住一块画面的底图瓦片；`originX`、`originY` 是画面左上角在这个缩放级别的像素位置 */

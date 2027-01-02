@@ -524,7 +524,7 @@ impl Store {
             });
             // Nobody knows for how long it was plugged in. The price is that of the average hour.
             let priced = fence.filter(|fence| fence.cost_per_minute == 0.0);
-            let geofence_cost = priced.map(|fence| {
+            let geofence_cost = priced.and_then(|fence| {
                 let until = after.start_at.min(before.end_at + DAY_MS);
                 session_geofence_cost(fence, Some(kwh), None, before.end_at, Some(until), &[])
             });

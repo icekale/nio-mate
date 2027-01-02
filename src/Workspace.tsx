@@ -47,6 +47,7 @@ const Statistics = part(() => import("./components/Statistics").then(m => m.Stat
 const Trends = part(() => import("./components/TrendsPage").then(m => m.TrendsPage));
 const Battery = part(() => import("./components/BatteryPage").then(m => m.BatteryPage));
 const Places = part(() => import("./components/PlacesPage").then(m => m.PlacesPage));
+const Geofences = part(() => import("./components/GeofencesPage").then(m => m.GeofencesPage));
 const Journeys = part(() => import("./components/JourneysPage").then(m => m.JourneysPage));
 const Camping = part(() => import("./components/CampingPage").then(m => m.CampingPage));
 const Achievements = part(() => import("./components/AchievementsPage").then(m => m.AchievementsPage));
@@ -56,7 +57,7 @@ const Tasks = part(() => import("./components/TaskPanel").then(m => m.TaskPanel)
 
 /** 每个页面用到的部件，和数据同时下载 */
 const parts: Record<Section, { ready: () => Promise<void> }[]> = {
-  companion: [CompanionView], dispatch: [DispatchView], details: [Actions, Details, Cards], trips: [Tracks, Trips], timeline: [], places: [Places], journeys: [Journeys], camping: [Camping],
+  companion: [CompanionView], dispatch: [DispatchView], details: [Actions, Details, Cards], trips: [Tracks, Trips], timeline: [], places: [Places], geofences: [Geofences], journeys: [Journeys], camping: [Camping],
   orders: [Orders, Maintenance], stations: [Stations], swaps: [Swaps], battery: [Battery], stats: [Statistics], trends: [Trends],
   achievements: [Achievements], checkin: [Checkin], tasks: [Tasks], stock: [Stock], sync: [Settings], account: [Account],
   app: [AppUpdate],
@@ -238,7 +239,7 @@ export function Workspace({ section, navigate, revision, settingsPart = null, on
     ? { ...mapCoordsFromGcj02(position.latitude, position.longitude), ts: position.sample_time || status?.soc_status.sample_time || Date.now() } : null;
 
   return <div className={"workspace page-" + section}>
-    {workspaceKey && section !== "details" && <header className="section-actions">
+    {workspaceKey && section !== "details" && section !== "geofences" && <header className="section-actions">
       <h1>{labelOf(section, readLevel())}</h1>
       {target && section !== "sync" && <button className="btn refresh" disabled={!!busy} onClick={() => void refresh(target)}>
         {busy ? t`同步中…` : refreshActions[target].label}
@@ -282,6 +283,7 @@ export function Workspace({ section, navigate, revision, settingsPart = null, on
     {section === "camping" && data && <Camping stamp={data} />}
     {section === "achievements" && data && <Achievements stamp={data} />}
     {section === "places" && data && <Places stamp={data} />}
+    {section === "geofences" && data && <Geofences stamp={data} />}
     {section === "stations" && data && <Stations brand={brand} stamp={data} />}
     {section === "swaps" && data && <Swaps stamp={data} />}
     {section === "battery" && data && <Battery stamp={data} />}

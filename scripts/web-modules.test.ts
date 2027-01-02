@@ -24,7 +24,7 @@ test("resolveRoute 映射主路由、旧路由别名与未知路由", () => {
   assert.deepEqual(resolveRoute(null), { route: "energy", source: "energy" });
   assert.deepEqual(resolveRoute("   "), { route: "energy", source: "energy" });
 
-  for (const route of ["energy", "drives", "states", "updates", "geofences", "settings"]) {
+  for (const route of ["energy", "drives", "states", "updates", "settings"]) {
     assert.deepEqual(resolveRoute(route), { route, source: route }, route);
   }
 
@@ -32,7 +32,6 @@ test("resolveRoute 映射主路由、旧路由别名与未知路由", () => {
   assert.deepEqual(resolveRoute("trends"), { route: "energy", source: "trends" });
   assert.deepEqual(resolveRoute("orders"), { route: "energy", source: "orders" });
   assert.deepEqual(resolveRoute("sync"), { route: "settings", source: "sync" });
-  assert.deepEqual(resolveRoute("geo"), { route: "geofences", source: "geo" });
   assert.deepEqual(resolveRoute("log"), { route: "log", source: "log" });
   assert.deepEqual(resolveRoute("details"), { route: "details", source: "details" });
   assert.deepEqual(resolveRoute("checkin"), { route: "checkin", source: "checkin" });
@@ -565,15 +564,12 @@ test("快捷日期包括今天，列表的日期标题写今天、昨天和往�
   assert.equal(dayTitle("2026-12-29", ""), "2026 年 12 月 29 日 周二");
 });
 
-test("围栏选点：地图上移动多少，坐标就移动多少，换算来回不走样", async () => {
-  const { fromWorld, metersToPixels } = await import("../apps/web/modules/core.js");
-  const start = { lat: 31.2, lng: 121.5 };
-  const world = toWorld(start.lat, start.lng);
-  const back = fromWorld(world.x, world.y);
-  assert.ok(distanceKm(start.lat, start.lng, back.lat, back.lng) < 0.002);
-  // 16 级地图上，向右拖过 500 米对应的像素
-  const moved = fromWorld(world.x + metersToPixels(500, start.lat, 16) / (256 * 2 ** 16), world.y);
-  assert.ok(Math.abs(distanceKm(start.lat, start.lng, moved.lat, moved.lng) - 0.5) < 0.01);
+test("围栏的圆圈：地面上多少米，在地图上就是多少像素", async () => {
+  const { metersToPixels } = await import("../apps/web/modules/core.js");
+  const [from, to] = [121.5, 121.505].map(lng => toWorld(31.2, lng));
+  const meters = distanceKm(31.2, 121.5, 31.2, 121.505) * 1000;
+  // 16 级地图，整个世界是 256 * 2^16 像素宽
+  assert.ok(Math.abs((to.x - from.x) * 256 * 2 ** 16 / metersToPixels(meters, 31.2, 16) - 1) < 0.01);
 });
 
 test("GPX 每次行程一条轨迹，名称转义，补上离采样较远的起终点，没有轨迹的不写入", () => {

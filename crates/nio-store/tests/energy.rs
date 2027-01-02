@@ -629,3 +629,87 @@ fn older_geofence_rules_gain_the_notify_column() {
     assert!(fence.notify && fence.cost_per_kwh == 0.5);
     std::fs::remove_dir_all(dir).unwrap();
 }
+
+type Costs = (Option<f64>, Option<f64>, String);
+
+/// What the geofence says the only charge cost, what it counts with, and why.
+fn costs_of(store: &Store) -> Costs {
+    let sql = "SELECT geofence_cost, cost, cost_source FROM energy_sessions";
+    let connection = store.connection();
+    let row = connection.query_row(sql, [], |row| Ok((row.get(0)?, row.get(1)?, row.get(2)?)));
+    row.unwrap()
+}
+
+#[test]
+fn a_charge_in_a_geofence_without_a_price_costs_nobody_knows_what() {
+    let dir = std::env::temp_dir().join(format!("nio-store-free-{}", std::process::id()));
+    fs::create_dir_all(&dir).unwrap();
+    let file = dir.join("nio-mate.db");
+    let store = Store::open_file(&file).unwrap();
+    let unknown: Costs = (None, None, "none".to_string());
+    let free: Costs = (Some(0.0), Some(0.0), "geofence".to_string());
+    store
+        .connection()
+        .execute_batch(
+            "INSERT INTO energy_sessions (id, profile, vehicle_id, kind, source, start_at, lat, lng,
+                energy_kwh, created_at, updated_at)
+             VALUES ('c', 'p', 'v', 'charge', 'positions', 1780000000000, 31.0, 121.5, 10.0, 1, 1)",
+        )
+        .unwrap();
+    let home = json!({"name": "Home", "lat": 31.0, "lng": 121.5, "radiusM": 100.0});
+    let home: GeofenceInput = serde_json::from_value(home).unwrap();
+    store.create_geofence("p", "v", &home, "g", 1).unwrap();
+    assert_eq!(costs_of(&store), unknown);
+    let change = |patch: Value| {
+        let fence = store.update_geofence("p", "v", "g", patch.as_object().unwrap(), 2);
+        fence.unwrap().unwrap().free
+    };
+    assert!(change(json!({"free": true})));
+    assert_eq!(costs_of(&store), free);
+    // A price replaces the mark, also when only the price is sent.
+    assert!(!change(json!({"costPerKwh": 0.5})));
+    assert_eq!(costs_of(&store).1, Some(5.0));
+    change(json!({"costPerKwh": 0}));
+    drop(store);
+
+    // A database from before the mark stored 0 without a price. A price of 0 was entered by hand.
+    let opened = |tariffs: &str, cost: i64, source: &str| {
+        let store = Store::open_file(&file).unwrap();
+        store
+            .connection()
+            .execute_batch(&format!(
+                "UPDATE geofence_rules SET tariffs = '{tariffs}';
+                 UPDATE energy_sessions SET geofence_cost = 0, cost = {cost}, cost_source = '{source}';
+                 ALTER TABLE geofence_rules DROP COLUMN free"
+            ))
+            .unwrap();
+        drop(store);
+        costs_of(&Store::open_file(&file).unwrap())
+    };
+    assert_eq!(opened("[]", 0, "geofence"), unknown);
+    let by_hand = (None, Some(7.0), "manual".to_string());
+    assert_eq!(opened("[]", 7, "manual"), by_hand);
+    let from = |day: &str| format!(r#"[{{"from":"{day}","costPerKwh":0,"periods":[]}}]"#);
+    let always = r#"[{"costPerKwh":0,"periods":[]}]"#;
+    assert_eq!(opened(always, 0, "geofence"), free);
+    assert_eq!(opened(&from("2026-05-29"), 0, "geofence"), free);
+    assert_eq!(opened(&from("2026-05-30"), 0, "geofence"), unknown);
+
+    // So does a backup from then.
+    let store = Store::open_file(&file).unwrap();
+    store
+        .connection()
+        .execute_batch("UPDATE geofence_rules SET tariffs = '[]'; UPDATE energy_sessions SET geofence_cost = 0, cost = 0, cost_source = 'geofence'")
+        .unwrap();
+    let mut backup = store.export_vehicle("p", "p", "v").unwrap();
+    let rules = &mut backup["tables"]["geofence_rules"];
+    let columns = rules["columns"].as_array_mut().unwrap();
+    let mark = columns.iter().position(|name| name == "free").unwrap();
+    columns.remove(mark);
+    for row in rules["rows"].as_array_mut().unwrap() {
+        row.as_array_mut().unwrap().remove(mark);
+    }
+    store.import_vehicle("p", "p", "v", &backup, None).unwrap();
+    assert_eq!(costs_of(&store), unknown);
+    fs::remove_dir_all(dir).unwrap();
+}

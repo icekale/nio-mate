@@ -1670,6 +1670,7 @@
           "costPerMinute": { "type": "number" },
           "sessionFee": { "type": "number" },
           "tariffs": { "type": "array", "items": { "$ref": "#/components/schemas/Tariff" }, "description": "没有分时电价时省略" },
+          "free": { "type": "boolean", "description": "在这里充电免费；不是时省略。没有价格也不免费时，花费是不知道" },
           "parking": { "$ref": "#/components/schemas/ParkingRule" },
           "notes": { "type": ["string", "null"] },
           "createdAt": { "type": "number" },
@@ -1688,6 +1689,7 @@
           "costPerMinute": { "type": "number", "minimum": 0, "maximum": 100000, "default": 0 },
           "sessionFee": { "type": "number", "minimum": 0, "maximum": 100000, "default": 0 },
           "tariffs": { "type": "array", "maxItems": 50, "items": { "$ref": "#/components/schemas/Tariff" } },
+          "free": { "type": "boolean", "default": false, "description": "填了价格时不起作用" },
           "parking": { "$ref": "#/components/schemas/ParkingRule" },
           "notes": { "type": ["string", "null"], "maxLength": 500 }
         }
@@ -1705,6 +1707,7 @@
           "costPerMinute": { "type": "number", "minimum": 0, "maximum": 100000 },
           "sessionFee": { "type": "number", "minimum": 0, "maximum": 100000 },
           "tariffs": { "type": "array", "maxItems": 50, "items": { "$ref": "#/components/schemas/Tariff" } },
+          "free": { "type": "boolean", "description": "填了价格时不起作用" },
           "parking": { "oneOf": [{ "$ref": "#/components/schemas/ParkingRule" }, { "type": "null" }] },
           "notes": { "type": ["string", "null"], "maxLength": 500 }
         }

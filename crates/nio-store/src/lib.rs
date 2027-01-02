@@ -233,6 +233,7 @@ fn migrate(conn: &Connection) -> Result<()> {
     // Added after the tables were first released.
     for (table, column, kind) in [
         ("geofence_rules", "notify", "INTEGER NOT NULL DEFAULT 0"),
+        ("geofence_rules", "free", "INTEGER NOT NULL DEFAULT 0"),
         ("positions", "details", "TEXT"),
         ("trip_energy", "route", "TEXT"),
         ("trip_energy", "outside_temp", "REAL"),
@@ -241,12 +242,15 @@ fn migrate(conn: &Connection) -> Result<()> {
         let missing =
             || conn.query_row(known, [table, column], |row| Ok(row.get::<_, i64>(0)? == 0));
         if missing()? {
-            let added =
-                conn.execute_batch(&format!("ALTER TABLE {table} ADD COLUMN {column} {kind}"));
+            let tx = write_tx(conn)?;
             // Another process may have been faster.
-            if added.is_err() && missing()? {
-                added?;
+            if missing()? {
+                tx.execute_batch(&format!("ALTER TABLE {table} ADD COLUMN {column} {kind}"))?;
+                if column == "free" {
+                    energy::forget_unpriced_costs(&tx)?;
+                }
             }
+            tx.commit()?;
         }
     }
     let version: i64 = conn.query_row("PRAGMA user_version", [], |row| row.get(0))?;

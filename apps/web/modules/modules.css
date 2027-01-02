@@ -148,7 +148,7 @@ h4 { font-size: var(--size-text); }
 .alert { color: #b91c1c; background: #fef2f2; border-color: #fecaca; }
 .notice { color: #047857; background: #ecfdf5; border-color: #a7f3d0; }
 .status-line { color: var(--secondary); font-size: var(--caption-size); line-height: 1.5; min-height: 1.5em; }
-:is(.status-line, .batch-bar) + :is(.geofence-grid, .timeline) { margin-top: 10px; }
+:is(.status-line, .batch-bar) + .timeline { margin-top: 10px; }
 .empty-card {
   display: flex;
   flex-direction: column;
@@ -725,47 +725,6 @@ html.desktop { --gutter: 28px; --page-width: 1264px; --control-height: 28px; --c
 .release-note-foot .btn { margin-left: auto; }
 .field .note-input { min-height: 220px; }
 
-/* ---------- Geofences ---------- */
-
-.geofence-grid {
-  display: grid;
-  grid-template-columns: repeat(auto-fit, minmax(min(280px, 100%), 1fr));
-  gap: 14px;
-}
-.geofence-card {
-  display: flex;
-  flex-direction: column;
-  gap: 10px;
-  padding: 18px;
-  border: 1px solid var(--divider);
-  border-radius: var(--radius-block);
-  background: var(--surface);
-  min-width: 0;
-}
-.geofence-card h3 { overflow-wrap: anywhere; }
-.geofence-card .kv { grid-template-columns: 1fr; gap: 0; }
-.geofence-card .kv > div {
-  display: flex;
-  align-items: baseline;
-  justify-content: space-between;
-  gap: 10px;
-  padding: 7px 0;
-  border-bottom: 1px solid var(--divider);
-}
-.geofence-card .kv dd { margin: 0; text-align: right; }
-.geofence-notes {
-  margin: 0;
-  padding: 8px 10px;
-  border-radius: var(--radius-control);
-  background: var(--subtle);
-  color: var(--secondary);
-  font-size: var(--size-text);
-  line-height: 1.55;
-  white-space: pre-wrap;
-  overflow-wrap: anywhere;
-}
-.card-actions { display: flex; justify-content: flex-end; flex-wrap: wrap; gap: 8px; margin-top: auto; padding-top: 4px; }
-
 /* ---------- Dialogs ---------- */
 
 .modal {
@@ -790,23 +749,13 @@ html.desktop { --gutter: 28px; --page-width: 1264px; --control-height: 28px; --c
 .modal-head h2 { margin: 0; }
 .modal-head .btn.ghost { padding-inline: 10px; }
 .dialog-form { margin-top: 14px; }
-.pick-map { position: relative; height: 240px; overflow: hidden; border: 1px solid var(--divider); border-radius: var(--radius-block); background: #f2f0ea; cursor: grab; touch-action: none; user-select: none; }
-.pick-map + .field-hint { margin: 8px 0 14px; }
-.pick-map:active { cursor: grabbing; }
-.pick-tiles img { position: absolute; top: 0; left: 0; width: 128px; height: 128px; max-width: none; pointer-events: none; }
-.pick-map :is(.pick-ring, .pick-pin) { position: absolute; top: 50%; left: 50%; border-radius: 50%; transform: translate(-50%, -50%); pointer-events: none; }
-.pick-ring { border: 2px solid #2563eb; background: rgb(37 99 235 / 14%); }
-.pick-pin { width: 14px; height: 14px; border: 3px solid #fff; background: #2563eb; box-shadow: 0 1px 4px rgb(0 0 0 / 45%); }
-.pick-zoom { position: absolute; top: 8px; right: 8px; display: grid; gap: 6px; }
-.pick-zoom .btn { width: 34px; min-height: 34px; padding: 0; font-size: 18px; }
-.pick-map small { position: absolute; right: 6px; bottom: 4px; padding: 0 4px; border-radius: 4px; color: #333; background: rgb(255 255 255 / 75%); font-size: var(--size-small); }
 .dialog-form > p { margin-top: 10px; }
 .form-grid {
   display: grid;
   grid-template-columns: repeat(2, minmax(0, 1fr));
   gap: 12px;
 }
-.form-grid .field:last-child, .form-grid.titled .field:first-child { grid-column: 1 / -1; }
+.form-grid .field:last-child { grid-column: 1 / -1; }
 .modal .alert { margin-top: 12px; }
 
 /* ---------- Settings / fallback ---------- */
@@ -831,10 +780,7 @@ html.desktop { --gutter: 28px; --page-width: 1264px; --control-height: 28px; --c
 
 .tariff-editor { min-width: 0; margin: 0; padding: 16px; border: 1px solid var(--divider); border-radius: var(--radius-card); display: grid; gap: 12px; justify-items: start; }
 .tariff-editor legend { padding: 0 6px; font-weight: 600; }
-.tariff-list, .tariff-version, .tariff-periods { display: grid; gap: 12px; width: 100%; }
-.tariff-version { padding: 14px; border-radius: var(--radius-control); background: var(--subtle); }
-.parking-editor .form-grid { width: 100%; }
-:is(.tariff-version, .parking-editor) .form-grid .field:last-child { grid-column: auto; }
+.tariff-periods { display: grid; gap: 12px; width: 100%; }
 .tariff-period { display: flex; flex-wrap: wrap; align-items: center; gap: 6px; font-size: var(--size-text); }
 .tariff-period :is(input, select) { min-height: var(--control-height); padding: 0 10px; border: 1px solid var(--line-strong); border-radius: var(--radius-control); background-color: var(--surface); }
 .tariff-period input[type="number"] { width: 5.5em; }
@@ -917,7 +863,7 @@ html.desktop { --gutter: 28px; --page-width: 1264px; --control-height: 28px; --c
   .filter-bar .field:has(+ .segmented) { flex: 0 0 8em; }
   .segmented button { flex: 1; }
   .form-grid { grid-template-columns: 1fr; }
-  .form-grid .field:last-child, .form-grid.titled .field:first-child { grid-column: auto; }
+  .form-grid .field:last-child { grid-column: auto; }
   .kv { grid-template-columns: 1fr; gap: 0; }
   .modal-body { padding: 16px; }
   .modal-head .btn.ghost { padding-inline: 8px; }
