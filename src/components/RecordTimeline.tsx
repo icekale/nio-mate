@@ -46,13 +46,15 @@ export function RecordTimeline({ items, unlistedKm }: TimelineData) {
   const [dates, setDates] = useState<Span>(() => kept.dates && kept.dates.last <= today ? kept.dates : lastDays(30, today));
   // 正在输入的日期可能还不完整，这时仍按上一次完整的算
   const [custom, setCustom] = useState(dates);
+  /** 点柱子之前看的范围；接着往下点时仍是最初那个 */
+  const [from, setFrom] = useState(kept.from);
   /** 是否列出每条记录；单独收起或展开的几天记在 toggled */
   const [listed, setListed] = useState(kept.listed);
   const [toggled, setToggled] = useState<Map<string, boolean>>(new Map());
   const [chosen, setChosen] = useState<string | null>(null);
   const [shown, setShown] = useState(ROWS_SHOWN);
   const [target, setTarget] = useState<string | null>(null);
-  useEffect(() => keepTimelineView({ kind, range: picked, dates: picked === "custom" ? custom : null, listed }, past), [kind, picked, custom, listed, past]);
+  useEffect(() => keepTimelineView({ kind, range: picked, dates: picked === "custom" ? custom : null, listed, from }, past), [kind, picked, custom, listed, from, past]);
 
   const oldest = [...unlistedKm.keys(), items.length ? localDayKey(items[items.length - 1].startAt) : today].reduce((a, b) => a < b ? a : b);
   // 最近 30 天没有记录时直接看全部
@@ -90,6 +92,7 @@ export function RecordTimeline({ items, unlistedKm }: TimelineData) {
   const setDate = (side: keyof Span, value: string) => {
     const next = { ...dates, [side]: value };
     setDates(next);
+    setFrom(null);
     if (next.first && next.first <= next.last && next.last <= today) setCustom(next);
   };
   const isOpen = (day: string) => toggled.get(day) ?? listed;
@@ -97,6 +100,7 @@ export function RecordTimeline({ items, unlistedKm }: TimelineData) {
     const bucket = spans[index];
     if (by !== "day") {
       const next = { first: bucket.first, last: bucket.last };
+      setFrom(from ?? { range, dates: custom });
       setDates(next);
       setCustom(next);
       view("custom");
@@ -127,10 +131,15 @@ export function RecordTimeline({ items, unlistedKm }: TimelineData) {
     { label: t`补能花费`, value: refilled && total.unpriced > 0 && !total.cost ? "—" : `¥${number(total.cost)}`,
       note: total.unpriced ? t`有些补能没有花费记录` : (refilled && total.estimatedKwh ? t`含推算的充电` : refills ? t`平均每次 ¥${number(total.cost / refills)}` : t`没有补能`) + (before?.unpriced || total.unpriced ? "" : change(total.cost, before?.cost, value => `¥${number(value)}`)) },
   ];
+  const rangeName = (value: string) => {
+    const label = RANGES.find(([key]) => key === value)![1];
+    return !past ? label : value === "1" ? t`最后一天` : label.replace("近", t`最后`);
+  };
+  const back = from && <button type="button" className="btn stat-back" onClick={() => { setDates(from.dates); setCustom(from.dates); setFrom(null); view(from.range); }}>{t`返回“${rangeName(from.range)}”`}</button>;
   return <div className="statistics record-timeline">
     <div className="timeline-filters-row" role="group" aria-label={t`日期范围`}>
-      {RANGES.map(([value, label]) => <button key={value} type="button" aria-pressed={range === value}
-        className={"timeline-preset" + (range === value ? " active" : "")} onClick={() => view(value)}>{!past ? label : value === "1" ? t`最后一天` : label.replace("近", t`最后`)}</button>)}
+      {RANGES.map(([value]) => <button key={value} type="button" aria-pressed={range === value}
+        className={"timeline-preset" + (range === value ? " active" : "")} onClick={() => { setFrom(null); view(value); }}>{rangeName(value)}</button>)}
       {range === "custom" && <>
         <label className="timeline-date-field"><span>{t`从`}</span>
           <input type="date" value={dates.first} max={dates.last || today} onChange={event => setDate("first", event.target.value)} /></label>
@@ -148,9 +157,9 @@ export function RecordTimeline({ items, unlistedKm }: TimelineData) {
         className={"timeline-preset" + (kind === value ? " active" : "")} onClick={() => { setKind(value); view(picked); }}>
         {value !== "all" && <i className={`tl-key tl-${value}`} aria-hidden="true" />}{value === "all" ? t`全部` : kindLabel(value)} {counts[value]}</button>)}
     </div>
-    {spans.length > 1 && values.some(value => value > 0) && <ColumnChart title={t`${UNITS[by]}${chart.title}‖图表标题`} labels={spans.map(row => row.label)} ticks={spans.map(row => row.tick)}
+    {(from || spans.length > 1 && values.some(value => value > 0)) && <ColumnChart title={t`${UNITS[by]}${chart.title}‖图表标题`} labels={spans.map(row => row.label)} ticks={spans.map(row => row.tick)}
       series={[{ name: chart.name, tone: chart.tone, values }]} format={chart.format} detail={i => [(kind === "all" || kind === "drive") && unlistedText(buckets[i]), refillText(buckets[i])].filter(Boolean).join(" · ")}
-      onPick={rows.length || by !== "day" ? pick : undefined}>
+      onPick={rows.length || by !== "day" ? pick : undefined} back={back}>
       {(rows.length > 0 || by !== "day") && <p className="stat-note">{by === "day" ? t`点一根柱子，跳到那一天${total.unlistedKm ? t`；只有里程的日子不在下面列出` : ""}` : by === "month" ? t`点一根柱子，看那个月的每一天` : t`点一根柱子，看那一年的每个月`}</p>}
     </ColumnChart>}
     {!rows.length && <p className="empty-state">{total.unlistedKm > 0 && (kind === "all" || kind === "drive") ? t`这段时间只有每天的里程，没有单次行程。` : t`这段时间没有${kind === "all" ? "" : kindLabel(kind)}记录。`}</p>}

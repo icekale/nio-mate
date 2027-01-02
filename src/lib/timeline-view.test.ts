@@ -7,9 +7,9 @@ test("切到别的页面再回来时，时间线还是上次选的", () => {
   const kept = new Map<string, string>();
   Object.defineProperty(globalThis, "sessionStorage", { configurable: true, value: { getItem: (key: string) => kept.get(key) ?? null, setItem: (key: string, value: string) => kept.set(key, value) } });
   const first = readTimelineView();
-  assert.deepEqual(first, { kind: "all", range: null, dates: null, listed: true });
+  assert.deepEqual(first, { kind: "all", range: null, dates: null, listed: true, from: null });
   keepTimelineView({ ...first, range: "7", listed: false });
-  assert.deepEqual(readTimelineView(), { kind: "all", range: "7", dates: null, listed: false });
+  assert.deepEqual(readTimelineView(), { kind: "all", range: "7", dates: null, listed: false, from: null });
   // 老伙伴分开记
   assert.deepEqual(readTimelineView(true), first);
   kept.set("nio-timeline-view", "{");

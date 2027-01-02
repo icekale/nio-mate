@@ -7,13 +7,15 @@ const number = (value: number) => value.toLocaleString(locale, { maximumFraction
 export interface Series { name: string; tone: "charge" | "swap" | "drive" | "battery" | "parking" | "insurance" | "other"; values: number[] }
 
 /** 堆叠的柱状图。`ticks` 是横轴上的短标签，不给就用 `labels`；`before` 是画在旁边的上一期，null 表示那时没有记录 */
-export function ColumnChart({ title, labels, ticks: shown, series, before, format, detail, onPick, children }: {
+export function ColumnChart({ title, labels, ticks: shown, series, before, format, detail, onPick, back, children }: {
   title: string; labels: string[]; ticks?: string[]; series: Series[]; format: (value: number) => string;
   before?: { name: string; values: Array<number | null> };
   /** 提示里附加的说明 */
   detail?: (index: number) => string;
   /** 给出时柱子可以点 */
   onPick?: (index: number) => void;
+  /** 点柱子进来以后的返回按钮。页面顶上的在手机上看不到，所以放在图上 */
+  back?: ReactNode;
   children?: ReactNode;
 }) {
   const totals = labels.map((_, i) => series.reduce((sum, item) => sum + item.values[i], 0));
@@ -30,6 +32,7 @@ export function ColumnChart({ title, labels, ticks: shown, series, before, forma
         {series.map(item => <li key={item.name}><i className={"tone-" + item.tone} />{item.name}</li>)}
       </ul>}
     </figcaption>
+    {back}
     {children}
     <div className="stat-plot">
       <div className="stat-axis" aria-hidden="true">

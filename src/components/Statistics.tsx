@@ -9,7 +9,7 @@ import { askDriveDates } from "../../apps/web/modules/core.js";
 import { costReview, fuelSavings } from "../lib/cost";
 import { fixedPerKm, fixedTotal, KIND_NAMES, type FixedCosts as FixedCostList } from "../lib/fixed-costs";
 import { kmYearBefore, spanOf, yearChange } from "../lib/compare-year";
-import { ALL, calendarSpan, CUSTOM, keepStatsView, readStatsView, YEAR } from "../lib/stats-view";
+import { ALL, calendarSpan, CUSTOM, keepStatsView, openYear, readStatsView, stepBack, YEAR } from "../lib/stats-view";
 import { everyCar } from "../lib/local-api";
 import { lastDays, shanghaiToday, shiftMonth } from "../lib/usage";
 import { AssistedDriving } from "./AssistedDriving";
@@ -61,7 +61,7 @@ export function Statistics({ vehicles, began, reload, onDrives }: {
   // 换了一辆车后，上次选的年份或月份可能没有记录
   const chosen = view.chosen in RANGES || years.includes(view.chosen) ? view.chosen : YEAR;
   const month = view.month && view.month >= firstMonth && view.month <= thisMonth ? view.month : null;
-  const choose = (value: string) => setView(prev => ({ ...prev, chosen: value, month: null }));
+  const choose = (value: string) => setView(prev => ({ ...prev, chosen: value, month: null, from: null }));
   const setMonth = (value: string | null) => setView(prev => ({ ...prev, month: value }));
   const pickedYear = years.includes(chosen) ? chosen : null;
   const year = month ? null : pickedYear;
@@ -124,11 +124,13 @@ export function Statistics({ vehicles, began, reload, onDrives }: {
   const change = yearChange(stats, period, today, review.change);
   const pick = by === "day" ? undefined : (i: number) => {
     const at = buckets[i].period;
-    if (by === "year") return choose(typeof at === "string" ? at : at.first.slice(0, 4));
+    if (by === "year") return setView(prev => openYear({ ...prev, chosen }, typeof at === "string" ? at : at.first.slice(0, 4)));
     const opened = typeof at === "string" ? at : at.first.slice(0, 7);
     // 选年份时也画出还没到的月份
     if (opened >= firstMonth && opened <= thisMonth) setMonth(opened);
   };
+  const previous = stepBack({ ...view, chosen, month });
+  const back = previous && <button type="button" className="btn stat-back" onClick={() => setView(previous)}>{t`返回“${rangeName(previous.chosen)}”`}</button>;
   // 一年以内才并排画去年的，再多柱子就太细了
   const before = by === "month" && buckets.length <= 13 ? buckets.map(row => kmYearBefore(stats, spanOf(row.period, today)!)) : [];
   const entered = stats.fixedCosts?.costs ?? [];
@@ -184,27 +186,28 @@ export function Statistics({ vehicles, began, reload, onDrives }: {
       {tiles.map(tile => <div key={tile.label}><dt>{tile.label}</dt><dd>{tile.value}</dd>{tile.change && <dd className="stat-change">{tile.change}</dd>}<dd className="stat-note">{tile.note}</dd></div>)}
     </dl>
     <div className="stat-charts">
-      <ColumnChart title={t`行驶里程（km）`} labels={labels} ticks={ticks} format={km} onPick={pick} series={[{ name: chosen === YEAR ? t`这一年` : year ? t`${year} 年` : t`这段时间`, tone: "drive", values: buckets.map(row => row.driveDistanceKm) }]}
+      <ColumnChart title={t`行驶里程（km）`} labels={labels} ticks={ticks} format={km} onPick={pick} back={back} series={[{ name: chosen === YEAR ? t`这一年` : year ? t`${year} 年` : t`这段时间`, tone: "drive", values: buckets.map(row => row.driveDistanceKm) }]}
         before={before.some(value => value !== null) ? { name: chosen === YEAR ? t`去年同月` : year ? t`${Number(year) - 1} 年` : t`去年同期`, values: before } : undefined}>
         {pick && <p className="stat-note">{by === "month" ? t`点一根柱子，看那个月的每一天` : t`点一根柱子，看那一年的每个月`}</p>}</ColumnChart>
-      <ColumnChart title={t`补能费用（元）`} labels={labels} ticks={ticks} format={money} onPick={pick} series={[
+      <ColumnChart title={t`补能费用（元）`} labels={labels} ticks={ticks} format={money} onPick={pick} back={back} series={[
         { name: t`换电`, tone: "swap", values: buckets.map(row => row.swapCost) },
         { name: t`充电`, tone: "charge", values: buckets.map(row => row.chargeCost) },
       ]} />
       <UsageCalendar stats={stats} span={calendarSpan(pickedYear, chosen === CUSTOM ? custom.last : today, month)} picked={month} />
-      <ColumnChart title={t`补能次数`} labels={labels} ticks={ticks} format={times} onPick={pick} series={[
+      <ColumnChart title={t`补能次数`} labels={labels} ticks={ticks} format={times} onPick={pick} back={back} series={[
         { name: t`换电`, tone: "swap", values: buckets.map(row => row.swapCount) },
         { name: t`充电`, tone: "charge", values: buckets.map(recordedCharges) },
       ]}>{estimated > 0 && <p className="stat-note">{t`不含按行程推算的充电。`}</p>}</ColumnChart>
       {current && costs && <FixedCosts key={current.name} saved={costs} car={current.name} onSaved={keep} several={shown.length > 1} chart={fixedSeries.length > 0 && (by === "day" ? <>
         <h2>{t`固定支出`}</h2>
+        {back}
         <p className="cost-total"><strong>{money(fixedParts.reduce((sum, part) => sum + part.cost, 0))}</strong>
           <span className="stat-note">{t`${fixedParts.map(part => `${part.name} ${money(part.cost)}`).join(t`，`)}，按天分摊`}</span></p>
-      </> : <ColumnChart title={t`固定支出（元）`} labels={labels} ticks={ticks} format={money} onPick={pick} series={fixedSeries} />)} />}
+      </> : <ColumnChart title={t`固定支出（元）`} labels={labels} ticks={ticks} format={money} onPick={pick} back={back} series={fixedSeries} />)} />}
       <CostReview review={review} fixed={fixed} entered={!!stats.fixedCosts?.costs.length} cars={shown.length} />
       {current?.statistics.fuelPrice && costs && <FuelSavings key={"fuel " + current.name} vehicle={current}
         saved={costs} prices={current.statistics.fuelPrice} savings={savings} today={today} onSaved={keep} />}
-      <AssistedDriving cars={shown.map(vehicle => vehicle.statistics)} period={period} keys={buckets.map(row => row.period)} labels={labels} ticks={ticks} today={today} onPick={pick} />
+      <AssistedDriving cars={shown.map(vehicle => vehicle.statistics)} period={period} keys={buckets.map(row => row.period)} labels={labels} ticks={ticks} today={today} onPick={pick} back={back} />
       {habits && <section className="stat-chart">
         <h2>{t`驾驶习惯`}</h2>
         <dl className="stat-tiles plain">
