@@ -20,7 +20,7 @@
 </p>
 
 <p align="center">
-  <img alt="Version" src="https://img.shields.io/badge/version-2.18.1-16a34a">
+  <img alt="Version" src="https://img.shields.io/badge/version-2.19.0-16a34a">
   <img alt="macOS" src="https://img.shields.io/badge/macOS-14%2B-111827">
   <img alt="Docker" src="https://img.shields.io/badge/Docker-amd64%20%7C%20arm64-2496ED">
   <img alt="License" src="https://img.shields.io/badge/license-AGPL--3.0-blue">
@@ -333,7 +333,7 @@ The development server forwards `/api` and `/data` to `http://localhost:17861`. 
 
 ## Changelog
 
-### Unreleased
+### v2.19.0
 
 - **A notification before free battery swaps expire**: if some of the free swaps for the month or year are unused, you are told once, 3 days before they expire, how many are left and on which day they end. It is sent after 9:00 Beijing time, or once the quiet hours are over. The number comes from "My benefits" (我的权益) in the NIO app and is read again before sending; if that fails, nothing is sent. Unlimited swaps are left out. It shares the "Free battery swaps" switch under "Notifications" with the one for long trips. Only for NIO accounts; 4 or 6 swaps a month have not been tried with a real account yet.
 - **The 4 or 6 free swaps a month are now counted down**: "Free swaps" under Energy → Swap archive is now read from "My benefits" (我的权益) in the NIO app. Before, these swaps were not taken off the number, and there was no notification on long trips. If the car has several benefits, one that still has swaps left is shown. 4 or 6 swaps a month have not been tried with a real account yet.
