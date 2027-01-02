@@ -89,7 +89,10 @@ pub fn failed(dir: &Path, message: &str) {
 fn failure_hint(message: &str) -> Option<&'static str> {
     let lower = message.to_lowercase();
     let has = |needles: &[&str]| needles.iter().any(|n| lower.contains(n));
-    if message.contains("车况未获授权") {
+    // First, as it names a server and the words below could be part of a name.
+    if nio_fetch::is_unreached(message) {
+        Some("网络或服务端异常，请稍后重试或检查网络连接")
+    } else if message.contains("车况未获授权") {
         Some("车辆列表已读取，请在蔚来 App 确认当前账号对这辆车的车况查看权限。")
     } else if has(&[
         "sign",
@@ -102,16 +105,7 @@ fn failure_hint(message: &str) -> Option<&'static str> {
         "鉴权",
     ]) {
         Some("可能是 Token 或 sign 过期/无效，请在「数据同步」里更新 API 配置后重试")
-    } else if has(&[
-        "html",
-        "502",
-        "503",
-        "504",
-        "gateway",
-        "timeout",
-        "network",
-        "error sending request",
-    ]) {
+    } else if has(&["html", "502", "503", "504", "gateway", "timeout", "network"]) {
         Some("网络或服务端异常，请稍后重试或检查网络连接")
     } else {
         None

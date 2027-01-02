@@ -2,6 +2,7 @@ pub mod client;
 pub mod errors;
 pub mod headers;
 pub mod poll;
+pub mod unreached;
 pub mod urls;
 pub mod vehicle;
 pub mod vehicles;
@@ -18,6 +19,7 @@ pub use poll::{
     change_poll_interval_sec, is_daytime, min_vehicle_poll_sec, parse_poll_sec, remaining_poll_sec,
     vehicle_poll_info, vehicle_poll_reason, VehiclePollInfo,
 };
+pub use unreached::{is_unreached, reached, unreached};
 pub use urls::{
     firefly_car_list_url, firefly_vehicle_url, login_app_id, md5_hex, onvo_car_list_url,
     onvo_vehicle_url, sha256_hex, signed_firefly, signed_firefly_get, signed_onvo_get,

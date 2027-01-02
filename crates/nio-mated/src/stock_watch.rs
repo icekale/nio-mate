@@ -6,7 +6,7 @@
 //! `NIO_STOCK_WATCH_URL` overrides the `swap` target URL exactly like the Node scheduler.
 
 use crate::checkin::{now_ms, write_json_atomic};
-use nio_fetch::{HttpRequest, Transport};
+use nio_fetch::{reached, unreached, HttpRequest, Transport};
 use serde::{Deserialize, Serialize};
 use serde_json::{json, Map, Value};
 use std::collections::BTreeMap;
@@ -1110,20 +1110,19 @@ impl Transport for StockTransport {
     async fn send(&self, request: HttpRequest) -> Result<nio_fetch::HttpResponse, String> {
         let method =
             reqwest::Method::from_bytes(request.method.as_bytes()).map_err(|e| e.to_string())?;
-        let mut builder = self.client.request(method, request.url);
+        let url = request.url;
+        let mut builder = self.client.request(method, url.clone());
         for (key, value) in &request.headers {
             builder = builder.header(key.as_str(), value.as_str());
         }
         if let Some(body) = request.body {
             builder = builder.body(body);
         }
-        let response = builder.send().await.map_err(|e| e.to_string())?;
+        let response = builder.send().await.map_err(|e| unreached(&url, &e))?;
         let status = response.status().as_u16();
-        let body = response
-            .bytes()
-            .await
-            .map(|bytes| bytes.to_vec())
-            .map_err(|e| e.to_string())?;
+        let body = response.bytes().await.map_err(|e| unreached(&url, &e))?;
+        let body = body.to_vec();
+        reached(&url);
         Ok(nio_fetch::HttpResponse { status, body })
     }
 }

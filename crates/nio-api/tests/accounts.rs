@@ -322,3 +322,25 @@ async fn a_car_goes_on_with_another_account_that_has_it_and_keeps_its_records_an
     end(false);
     assert_eq!(reader(), Some(me));
 }
+
+/// Another car that reads well says nothing about this one, but it does show that the network works.
+#[test]
+fn a_failed_refresh_is_over_when_the_same_car_or_the_network_is_back() {
+    let mut core = nio_api::SessionCore::memory(None);
+    let read = |core: &mut nio_api::SessionCore, car: &str| {
+        core.set_reading("p1", car, serde_json::json!({}));
+        core.notice.clone()
+    };
+    let this = nio_auth::vehicle_key("p1", "this");
+    core.refresh_failed("车况更新失败：HTTP 500".into(), Some(this));
+    assert_eq!(read(&mut core, "other"), "车况更新失败：HTTP 500");
+    assert_eq!(read(&mut core, "this"), "");
+
+    core.refresh_failed("车况更新失败：连不上".into(), None);
+    assert_eq!(read(&mut core, "other"), "");
+
+    // Something else was said since.
+    core.refresh_failed("车况更新失败：连不上".into(), None);
+    core.notice = "无法保存会话：磁盘已满".into();
+    assert_eq!(read(&mut core, "this"), "无法保存会话：磁盘已满");
+}

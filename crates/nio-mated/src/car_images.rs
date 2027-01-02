@@ -88,12 +88,13 @@ pub(crate) async fn picture(dir: &Path, source: &str, small: bool) -> Result<Vec
 }
 
 async fn download(source: &str) -> Result<Vec<u8>, String> {
+    let url = url::Url::parse(source).map_err(|e| e.to_string())?;
     let read = async {
         let client = reqwest::Client::builder()
             .redirect(reqwest::redirect::Policy::none())
             .timeout(Duration::from_secs(10))
             .build()?;
-        let mut answer = client.get(source).send().await?.error_for_status()?;
+        let mut answer = client.get(url.clone()).send().await?.error_for_status()?;
         let mut body = Vec::new();
         while let Some(chunk) = answer.chunk().await? {
             body.extend_from_slice(&chunk);
@@ -103,7 +104,11 @@ async fn download(source: &str) -> Result<Vec<u8>, String> {
         }
         Ok::<_, reqwest::Error>(body)
     };
-    let body = read.await.map_err(|e| e.without_url().to_string())?;
+    let body = read.await.map_err(|e| match e.status() {
+        Some(status) => format!("HTTP {}", status.as_u16()),
+        None => nio_fetch::unreached(&url, &e),
+    })?;
+    nio_fetch::reached(&url);
     if body.len() > MAX_BYTES {
         return Err("图片超过 12 MB".into());
     }

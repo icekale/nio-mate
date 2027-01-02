@@ -1,4 +1,4 @@
-import { t } from "../../apps/web/i18n.js";
+import { fromServer, t } from "../../apps/web/i18n.js";
 import { localFetch, ofCar, workspaceKey, rewardsNamed } from "./local-api";
 import type { ChangeResponse } from "./change";
 import {
@@ -45,6 +45,12 @@ async function readJsonResponse<T>(res: Response, label: string): Promise<T> {
   } catch {
     throw new Error(t`${label} 不是合法 JSON`);
   }
+}
+
+/** 上次读取的结果。失败的原因是服务写的中文，这里没有经过 response.json()，要自己换成英文 */
+async function readMeta(res: Response, label: string): Promise<FetchMeta> {
+  const meta = await readJsonResponse<FetchMeta>(res, label);
+  return meta.error ? { ...meta, error: fromServer(meta.error) } : meta;
 }
 
 export function loadHistory(): VehicleSnapshot[] {
@@ -112,7 +118,7 @@ export async function loadFetchMeta(car?: string): Promise<FetchMeta | null> {
   try {
     const res = await localFetch(`/data/last-fetch.json?_=${Date.now()}`, ofCar(car));
     if (!res.ok) return null;
-    return readJsonResponse<FetchMeta>(res, "last-fetch.json");
+    return await readMeta(res, "last-fetch.json");
   } catch {
     return null;
   }
@@ -122,7 +128,7 @@ export async function loadChangeFetchMeta(car?: string): Promise<FetchMeta | nul
   try {
     const res = await localFetch(`/data/last-fetch-change.json?_=${Date.now()}`, ofCar(car));
     if (!res.ok) return null;
-    return readJsonResponse<FetchMeta>(res, "last-fetch-change.json");
+    return await readMeta(res, "last-fetch-change.json");
   } catch {
     return null;
   }
@@ -158,7 +164,7 @@ export async function loadCheckinFetchMeta(): Promise<FetchMeta | null> {
   try {
     const res = await localFetch(`/data/last-fetch-checkin.json?_=${Date.now()}`);
     if (!res.ok) return null;
-    return readJsonResponse<FetchMeta>(res, "last-fetch-checkin.json");
+    return await readMeta(res, "last-fetch-checkin.json");
   } catch {
     return null;
   }

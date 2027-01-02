@@ -683,3 +683,74 @@ async fn a_second_login_is_added_and_starts_without_automatic_check_ins() {
     assert_eq!(shown(&second), [json!("1"), json!("600")]);
     std::fs::remove_dir_all(root).unwrap();
 }
+
+/// The owner refreshes while the computer is offline. The network comes back and the car is read in
+/// the background, so the line on top of every page has to go.
+#[tokio::test]
+async fn the_notice_of_a_failed_refresh_goes_away_with_the_next_reading() {
+    use nio_fetch::{HttpRequest, HttpResponse, Transport};
+    struct Online;
+    impl Transport for Online {
+        async fn send(&self, request: HttpRequest) -> Result<HttpResponse, String> {
+            let body = serde_json::json!({
+                "result_code": "success",
+                "data": {"vehicle_id": "vehicle-1", "status": {
+                    "vehicle_id": "vehicle-1",
+                    "soc_status": {"soc": 88.0, "remaining_range": 500.0, "remaining_actual_range": 450.0, "sample_time": 1700000100},
+                    "position_status": {"latitude": 31.2304, "longitude": 121.4737, "sample_time": 1700000100},
+                    "exterior_status": {"mileage": 20000.0, "vehicle_state": 0}
+                }}
+            });
+            let warnings = request.url.path().ends_with("/alarm_for_app");
+            Ok(HttpResponse {
+                status: if warnings { 404 } else { 200 },
+                body: serde_json::to_vec(&body).unwrap(),
+            })
+        }
+    }
+
+    std::env::set_var("HTTPS_PROXY", "http://localhost:1");
+    let root = std::env::temp_dir().join(format!("nio-notice-{}", nio_auth::random_uuid()));
+    std::fs::create_dir_all(root.join("data/data")).unwrap();
+    let vectors = include_str!("../../../fixtures/session/vectors.json");
+    let vectors: Value = serde_json::from_str(vectors).unwrap();
+    let account: nio_auth::SavedAccount =
+        serde_json::from_value(vectors["shapes"]["savedAccount"].clone()).unwrap();
+    let login = account.login.clone();
+    let mut config = DaemonConfig::from_env();
+    config.data_dir = root.join("data");
+    config.keys_dir = root.join("keys");
+    config.web_dir = root.join("web");
+    config.profile = login.profile.clone();
+    let state = nio_api::build_state(
+        nio_api::SessionCore::memory(Some(account)),
+        "",
+        std::sync::Arc::new(nio_api::NoWorkspace),
+        root.join("web"),
+        root.join("data/data"),
+    );
+    let notice = || state.core.lock().unwrap().session.notice.clone();
+    let refresh = nio_api::SessionAction::Verify(Box::new(login));
+    nio_mated::actions::execute_action(&state, refresh, &config).await;
+    assert_eq!(
+        notice(),
+        "读取车辆列表失败：连不上 app.nio.com，请检查运行 NIO Mate 的设备能否上网"
+    );
+
+    let mut nobody = nio_mated::fetch::MockRenewer(None);
+    let poll = nio_mated::fetch::poll_vehicle(&config, &state, &Online, &mut nobody);
+    poll.await.unwrap();
+    assert_eq!(
+        notice(),
+        "",
+        "the car was read, so nothing is wrong any more"
+    );
+
+    // What a reading says nothing about stays.
+    let other = "这个手机号登录的不是「蔚来」，没有改动。";
+    state.core.lock().unwrap().session.notice = other.into();
+    let poll = nio_mated::fetch::poll_vehicle(&config, &state, &Online, &mut nobody);
+    poll.await.unwrap();
+    assert_eq!(notice(), other);
+    std::fs::remove_dir_all(root).unwrap();
+}

@@ -117,8 +117,11 @@ async fn failed_poll_waits_a_full_interval_and_is_visible_in_the_log() {
         .as_str()
         .unwrap()
         .starts_with("拉取失败："));
+    let error = errors[0].to_string();
+    assert!(error.contains("连不上 icar.nio.com，") || error.contains("连不上 app.nio.com，"));
+    assert!(error.contains("请稍后重试或检查网络连接"), "{error}");
     assert!(
-        !errors[0].to_string().contains("nio.com"),
+        !error.contains("://") && !error.contains("/api/") && !error.contains("sign="),
         "no request URL in errors"
     );
 

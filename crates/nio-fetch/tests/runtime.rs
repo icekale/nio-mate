@@ -331,3 +331,52 @@ fn firefly_requests_are_signed_with_its_own_app_id_and_secret() {
         }
     });
 }
+
+/// A server on this computer that treats every connection with `answer`.
+async fn server<F>(answer: impl Fn(tokio::net::TcpStream) -> F + Send + 'static) -> u16
+where
+    F: std::future::Future<Output = ()> + Send + 'static,
+{
+    let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
+    let port = listener.local_addr().unwrap().port();
+    tokio::spawn(async move {
+        while let Ok((stream, _)) = listener.accept().await {
+            tokio::spawn(answer(stream));
+        }
+    });
+    port
+}
+
+#[tokio::test]
+async fn a_failed_request_names_the_server_and_nothing_else_of_the_address() {
+    use tokio::io::{AsyncReadExt, AsyncWriteExt};
+    let silent = server(|stream| async move {
+        tokio::time::sleep(std::time::Duration::from_secs(30)).await;
+        drop(stream);
+    })
+    .await;
+    let broken = server(|mut stream| async move {
+        let _ = stream.read(&mut [0; 4096]).await;
+        let _ = stream
+            .write_all(b"HTTP/1.1 200 OK\r\nContent-Length: 9\r\n\r\nhalf")
+            .await;
+    })
+    .await;
+    let transport = ReqwestTransport::with_timeout(std::time::Duration::from_secs(1)).unwrap();
+    for (port, words) in [
+        (1, "连不上 127.0.0.1，请检查运行 NIO Mate 的设备能否上网"),
+        (silent, "127.0.0.1 没有及时回应，请检查网络或稍后再试"),
+        (broken, "和 127.0.0.1 的连接中断，请检查网络或稍后再试"),
+    ] {
+        let request = HttpRequest {
+            url: url::Url::parse(&format!("http://127.0.0.1:{port}/car-1?sign=secret")).unwrap(),
+            method: "GET".into(),
+            headers: BTreeMap::new(),
+            body: None,
+        };
+        let message = transport.send(request).await.unwrap_err();
+        assert_eq!(message, words);
+        assert!(is_unreached(&message));
+    }
+    assert!(!is_unreached("签到 API HTTP 502"));
+}

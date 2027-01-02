@@ -228,7 +228,7 @@ export function CheckinPanel({ checkinMeta, checkinData, checkinHistory, onTrigg
         {checkinData && <span>{say`连续 ${<strong>{checkinData.continuous_days}</strong>} 天`}</span>}
         {may("operate") && !checkinData?.checked_in && !expired && checkinNow}
       </div>
-      {checkinTestMsg && !(checkinUnread && checkinTestMsg === checkinMeta?.error) && <p role="status" className={checkinTestMsg === t`今日签到已确认` ? "save-hint" : "nas-error"}>{checkinTestMsg}</p>}
+      {checkinTestMsg && !(checkinUnread && checkinMeta?.error && checkinTestMsg.endsWith(checkinMeta.error)) && <p role="status" className={checkinTestMsg === t`今日签到已确认` ? "save-hint" : "nas-error"}>{checkinTestMsg}</p>}
       {expired === "other" ? <p className="problem checkin-failed" role="alert">
         <span>{t`蔚来登录已失效，重新登录后才会继续签到。`}</span>
         {onOpenAccount && <button type="button" className="btn" onClick={onOpenAccount}>{t`重新登录`}</button>}
