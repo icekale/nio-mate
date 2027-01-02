@@ -1201,7 +1201,7 @@ window.nioWords = {
   "里程碑": "Milestones",
   "默认低于 20% 时提醒": "By default below 20%",
   "车辆未上锁": "Car not locked",
-  "停好后门窗已关但没锁车": "Parked with doors and windows closed, but not locked",
+  "停好、车门都关上后，连续约 5 分钟没锁车": "Parked with the doors closed, but still not locked after about 5 minutes",
   "胎压异常": "Abnormal tyre pressure",
   "车辆上报了胎压才会提醒": "Only for cars that report tyre pressure",
   "车辆报警": "Vehicle warnings",

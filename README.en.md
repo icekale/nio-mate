@@ -20,7 +20,7 @@
 </p>
 
 <p align="center">
-  <img alt="Version" src="https://img.shields.io/badge/version-2.18.0-16a34a">
+  <img alt="Version" src="https://img.shields.io/badge/version-2.18.1-16a34a">
   <img alt="macOS" src="https://img.shields.io/badge/macOS-14%2B-111827">
   <img alt="Docker" src="https://img.shields.io/badge/Docker-amd64%20%7C%20arm64-2496ED">
   <img alt="License" src="https://img.shields.io/badge/license-AGPL--3.0-blue">
@@ -332,6 +332,10 @@ The development server forwards `/api` and `/data` to `http://localhost:17861`. 
 - The app logo and the illustrations on the sign-in page were drawn by this project.
 
 ## Changelog
+
+### v2.18.1
+
+- **No more "Car not locked" right after parking**: the notification now comes once the car has been parked with its doors closed, but not locked, for about 5 minutes. Locking it, opening a door or driving on in between starts the wait again. While the car stays unlocked, the notification still repeats every 6 hours. With "Record trips of all cars" turned off, the car is read less often and it comes later: by default after about 30–45 minutes during the day and 60–75 minutes at night.
 
 ### v2.18.0
 

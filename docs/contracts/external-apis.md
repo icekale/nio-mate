@@ -439,7 +439,7 @@ src/lib/nio-api-errors.ts 的错误类与映射：
 | key / title | 触发条件 | body 与说明 | cooldownMs |
 |---|---|---|---|
 | `low_battery` / `车辆电量偏低` | `soc <= lowSoc` 且 `lowSoc > 0` 且 `charge_state !== 1`（充电中不提醒） | `当前电量 <fmtSoc(soc)>%`，若 `remaining_actual_range ?? remaining_range` 存在再追 `，实际续航 <N> km`。`fmtSoc`：整数直接显示，否则一位小数 | 配置 `cooldownMs` |
-| `unlocked` / `车辆未上锁` | `vehicle_lock_status === 0` 且 `exterior_status.vehicle_state` 为 `2` 或 `3`，且 7 个门盖键均未出现“非空且不等于 1”的读数 | body `车辆已驻车但尚未上锁，请确认后锁车`。门盖键：`door_ajar_front_left_status`、`door_ajar_front_right_status`、`door_ajar_rear_left_status`、`door_ajar_rear_right_status`、`engine_hood_ajar_status`、`tailgate_ajar_status`、`second_charge_port_ajar_status` | 配置 `cooldownMs` |
+| `unlocked` / `车辆未上锁` | `vehicle_lock_status === 0` 且 `exterior_status.vehicle_state` 为 `2` 或 `3`，且 7 个门盖键均未出现“非空且不等于 1”的读数，并且从首次读到起连续满 5 分钟 | body `车辆已驻车但尚未上锁，请确认后锁车`。门盖键：`door_ajar_front_left_status`、`door_ajar_front_right_status`、`door_ajar_rear_left_status`、`door_ajar_rear_right_status`、`engine_hood_ajar_status`、`tailgate_ajar_status`、`second_charge_port_ajar_status` | 配置 `cooldownMs` |
 | `charge_complete` / `充电完成` | `charge_state === 2` | 有 `soc` 时 `电量已充至 <fmtSoc(soc)>%`，否则 `车辆充电已完成` | `null`（仅在进入状态时触发一次） |
 | `tyre` / `胎压异常` | `tyre_status` 存在；四角任一胎压满足 `press > 0 && (press < tyreMinBar || press > tyreMaxBar)`，或胎温 `temp > tyreMaxTemp` | 每个异常项为 `<角标> <press.toFixed(1)> bar` 或 `<角标> <Math.round(temp)>°C`，用 `，` 连接；后缀 `（正常 2.2–3.4 bar，胎温 ≤ 75°C）`（数值随配置） | 配置 `cooldownMs` |
 | `guard` / `守卫模式告警` | `offcar_mode_status.defender_mode >= 2` 且 `defender_mode_warn_count > 0` | `这次开启后已告警 <N> 次，录像请在蔚来 APP 查看`；次数增加时再提醒 | `null` |
@@ -451,8 +451,9 @@ src/lib/nio-api-errors.ts 的错误类与映射：
 
 ### 5.3 冷却与状态机（`dispatchVehicleAlerts`）
 
-- 状态文件 `${dataDir}/vehicle-alerts.json`，形状 `{ active: Record<string, boolean>, notifiedAt: Record<string, number>, parts?: Record<string, string[]> }`；读取失败回退空状态。
+- 状态文件 `${dataDir}/vehicle-alerts.json`，形状 `{ active: Record<string, boolean>, notifiedAt: Record<string, number>, parts?: Record<string, string[]>, since?: Record<string, number> }`；读取失败回退空状态。
 - `parts` 为上次的各条内容，这次多出一条就立即提醒，不等冷却；少了不提醒。这次没有读到 `payload.data.alarm` 时，`warning` 的状态原样保留。
+- `unlocked` 先等 5 分钟：还没提醒过时，首次读到的时间记在 `since.unlocked`，满 5 分钟才进入候选；其间锁上、开门或开走就清掉，下次重新算。按程序读取的时间算，不用车况的 `sample_time`（车停止上报后它不再变）。已经提醒过的（`active.unlocked` 为 `true`）不再等，按冷却重复。
 - 每次评估：`activeKeys` 为本次候选 key 集合；`notifiedAt` 只保留仍在 `activeKeys` 中的 key。对每个候选：`wasActive = prev.active[key] === true`；`last = prev.notifiedAt[key] ?? 0`；`repeat = cooldownMs !== null && now - last >= cooldownMs`；`due` 条件为 `!wasActive || repeat`。触发时写 `next.notifiedAt[key] = now`。因此条件消失后再次出现会立即提醒（旧的 `notifiedAt` 已随非活跃被丢弃）；`charge_complete` 的 `cooldownMs === null`，同一持续状态只提醒一次，条件消失再出现才再次提醒。
 - 状态与上次不同时 `writeJsonAtomic` 落盘（失败仅告警）。对每个 `due` 提醒：调用 `notifyInBackground(title, body, "vehicle")` 并 `appendFetchLog("vehicle", "info", "提醒 · " + title + "：" + body)`（各自捕获异常）；若设置了 `alertHandler`，把本次 `due` 数组交给它（失败告警）。返回 `due` 数组。
 - 测试边界见 scripts/external-contract.test.ts 与 scripts/vehicle-alerts.test.ts：`soc=20` 提醒、`21` 不提醒、充电 `charge_state=1` 抑制；胎压 `2.2`/`3.4` 不提醒，`2.19`/`3.41` 提醒，胎温 `75` 不提醒、`76` 提醒；`vehicle_state=2/3` 才触发未锁车；冷却到期或条件重建后重新提醒。
