@@ -269,6 +269,20 @@ impl Store {
         )?)
     }
 
+    /// When the car last set off, as its own state or NIO's trips say, whichever is known first.
+    pub fn last_set_off(&self, profile: &str, vehicle_id: &str) -> Result<Option<i64>> {
+        Ok(self.conn.query_row(
+            "SELECT MAX(at) FROM (
+               SELECT MAX(start_at) AS at FROM trip_energy
+               WHERE profile = ?1 AND vehicle_id = ?2
+               UNION ALL
+               SELECT MAX(start_at) FROM vehicle_states
+               WHERE profile = ?1 AND vehicle_id = ?2 AND state = 'driving')",
+            params![profile, vehicle_id],
+            |row| row.get(0),
+        )?)
+    }
+
     /// Kilometres driven from `since` until `mileage`.
     pub fn driven_since(
         &self,
