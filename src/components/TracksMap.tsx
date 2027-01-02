@@ -9,6 +9,7 @@ import { MAP_TILES, mapPoint } from "../lib/map-tiles";
 import { mapOf, type TrackMap } from "../lib/tracks";
 import { lastDays, shanghaiToday } from "../lib/usage";
 import { fmtTime } from "../lib/vehicle";
+import { DailyPathMap } from "./DailyPathMap";
 import { LoadNote, useLoaded } from "./SimpleCharts";
 
 const RANGES = { recent: t`近 30 天`, year: t`今年`, all: t`全部` };
@@ -18,18 +19,18 @@ const KINDS = { charge: { label: t`充电`, color: "#00a3a3" }, swap: { label: t
 const TRACK = "#2563eb";
 const km = (value: number) => value.toLocaleString(locale, { maximumFractionDigits: value < 100 ? 1 : 0 });
 
-export function TracksMap({ stamp }: { stamp: unknown }) {
+export function TracksMap({ stamp, current }: { stamp: unknown; current?: { lat: number; lng: number; ts: number } | null }) {
   const { data, error } = useLoaded(() => getJson<TrackMap>("/api/tracks", "map"), stamp);
   const [range, setRange] = useState<Range>("all");
   const today = shanghaiToday();
   const shown = useMemo(() => data && mapOf(data, range === "all" ? null : range === "year" ? today.slice(0, 4) : lastDays(30, today)), [data, range, today]);
   const lines = useMemo(() => (shown?.tracks ?? []).map(track => ({ ...track, points: track.points.map(([lat, lng]) => mapPoint(lat, lng)) })), [shown]);
   const spots = useMemo(() => (shown?.spots ?? []).map(spot => ({ ...spot, center: mapPoint(spot.lat, spot.lng) })), [shown]);
-  if (!shown) return <LoadNote error={error} />;
+  if (!data || !shown) return <LoadNote error={error} />;
 
   const all = [...lines.flatMap(track => track.points), ...spots.map(spot => spot.center)];
   const count = (kind: keyof typeof KINDS) => spots.filter(spot => spot.kind === kind).length;
-  return <div className="statistics tracks">{error && <LoadNote error={error} kept />}<section className="stat-chart">
+  return <><div className="statistics tracks">{error && <LoadNote error={error} kept />}<section className="stat-chart">
     <header className="places-head">
       <h2>{t`轨迹与补能地点`}</h2>
       <div className="timeline-filters-row" role="group" aria-label={t`地图时间`}>
@@ -53,5 +54,5 @@ export function TracksMap({ stamp }: { stamp: unknown }) {
       </MapContainer>
     </> : <p className="empty-state">{t`这段时间没有带位置的行程或补能记录。`}</p>}
     {shown.unplaced > 0 && <p className="stat-note">{t`另有 ${shown.unplaced} 次补能没有位置记录，标不出来。蔚来的换电订单里只有站名，没有坐标。`}</p>}
-  </section></div>;
+  </section></div><DailyPathMap tracks={data.tracks} stamp={stamp} current={current} /></>;
 }

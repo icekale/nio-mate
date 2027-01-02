@@ -304,7 +304,7 @@ The reporting rules for browsing tasks come from the official configuration (cur
 | `fetch-log.json` | Log (at most 500 entries, kept after a restart) |
 | `card-layout.json` | Order and hidden state of cards |
 | `power.json` | Snapshot of the home charger and daily energy by month. It comes from a HAR import, because the program can't sign home charger requests itself |
-| `journey-history.json` | Start and destination of recent trips, used for merging daily paths |
+| `journey-history.json` | Start and destination of recent trips; no longer used by the pages now that "Routes by day" reads the trip log |
 | `daily-history.json` | Distance of each day |
 
 ### Sampling
