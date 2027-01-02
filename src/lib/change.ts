@@ -61,21 +61,9 @@ export interface TypeStat {
   spent: number;
 }
 
-export interface StationStat {
-  name: string;
-  count: number;
-  spent: number;
-}
-
 export interface ServiceSummary {
   total: number;
   byType: TypeStat[];
-  swapCompleted: number;
-  swapCancelled: number;
-  swapSpent: number;
-  /** 用权益、优惠券和补贴抵掉的 */
-  swapSaved: number;
-  swapAvgSpent: number;
   upgradeCount: number;
   upgradeCompleted: number;
   upgradeCancelled: number;
@@ -84,7 +72,6 @@ export interface ServiceSummary {
   upgradeDayCount: number;
   upgradeMonthCount: number;
   lastOrderTime: number | null;
-  topSwapStations: StationStat[];
   orders: ServiceOrder[];
 }
 
@@ -153,17 +140,11 @@ export function orderLocation(order: ServiceOrder): string {
   return "—";
 }
 
-/** 用车主权益换电时，蔚来的列表仍写原价 */
-const swapPaid = (order: ServiceOrder) => order.payment?.paid ?? (order.isRight ? 0 : parseFloat(order.priceCash || "0"));
-
 export function orderSpentAmount(order: ServiceOrder): number {
   const cash = parseFloat(order.priceCash ?? "0");
   if (cash > 0) return cash;
   return parsePaymentInfo(order).reduce((s, p) => s + (p.amount ?? 0), 0);
 }
-
-/** 换电比原价少付了多少 */
-const swapSavedOn = (order: ServiceOrder) => order.payment || order.isRight ? orderSpentAmount(order) - swapPaid(order) : 0;
 
 export function orderAmount(order: ServiceOrder): string {
   if (order.payment) return t`${order.payment.paid > 0 ? fmtMoney(order.payment.paid) : t`免费`}（原价 ${fmtMoney(orderSpentAmount(order))}）`;
@@ -233,6 +214,20 @@ export function orderDetailLines(order: ServiceOrder): { label: string; value: s
   return lines;
 }
 
+const orderYear = (order: ServiceOrder) => new Date(order.createTime).getFullYear();
+/** 有订单的年份，新的在前 */
+export const orderYears = (orders: ServiceOrder[]): number[] => [...new Set(orders.map(orderYear))].sort((a, b) => b - a);
+
+/** 按年份和写的字找订单，几个词都要对得上；`year` 为 0 时不限 */
+export function findOrders(orders: ServiceOrder[], year: number, text: string): ServiceOrder[] {
+  const words = text.toLowerCase().split(/\s+/);
+  return orders.filter(order => {
+    if (year && orderYear(order) !== year) return false;
+    const about = [orderLocation(order), orderTypeLabel(order), fromServer(order.orderStatusName ?? ""), orderAmount(order), order.orderNo].join("\n").toLowerCase();
+    return words.every(word => about.includes(word));
+  });
+}
+
 export function analyzeServiceOrders(response: ChangeResponse): ServiceSummary {
   const orders = [...response.resultData.data].sort((a, b) => b.createTime - a.createTime);
 
@@ -252,12 +247,6 @@ export function analyzeServiceOrders(response: ChangeResponse): ServiceSummary {
 
   const byType = [...typeMap.values()].sort((a, b) => b.count - a.count);
 
-  const swapOrders = orders.filter((o) => o.orderType === "pe_shaman_change");
-  const swapCompleted = swapOrders.filter((o) => o.orderStatus === "100");
-  const swapCancelled = swapOrders.filter((o) => isCancelledOrder(o));
-  const swapSpent = swapCompleted.reduce((s, o) => s + swapPaid(o), 0);
-  const swapSaved = swapCompleted.reduce((s, o) => s + swapSavedOn(o), 0);
-
   const upgradeOrders = orders.filter((o) => o.orderType === "battery_flexible_upgrade");
   const upgradeCompleted = upgradeOrders.filter((o) => isCompletedOrder(o));
   const upgradeCancelled = upgradeOrders.filter((o) => isCancelledOrder(o));
@@ -270,24 +259,9 @@ export function analyzeServiceOrders(response: ChangeResponse): ServiceSummary {
     else upgradeMonthCount += 1;
   }
 
-  const stationMap = new Map<string, StationStat>();
-  for (const order of swapCompleted) {
-    if (!order.resourceAddress) continue;
-    const name = shortStationName(order.resourceAddress);
-    const prev = stationMap.get(name) ?? { name, count: 0, spent: 0 };
-    prev.count += 1;
-    prev.spent += swapPaid(order);
-    stationMap.set(name, prev);
-  }
-
   return {
     total: orders.length,
     byType,
-    swapCompleted: swapCompleted.length,
-    swapCancelled: swapCancelled.length,
-    swapSpent,
-    swapSaved,
-    swapAvgSpent: swapCompleted.length ? swapSpent / swapCompleted.length : 0,
     upgradeCount: upgradeOrders.length,
     upgradeCompleted: upgradeCompleted.length,
     upgradeCancelled: upgradeCancelled.length,
@@ -296,9 +270,6 @@ export function analyzeServiceOrders(response: ChangeResponse): ServiceSummary {
     upgradeDayCount,
     upgradeMonthCount,
     lastOrderTime: orders[0]?.createTime ?? null,
-    topSwapStations: [...stationMap.values()]
-      .sort((a, b) => b.count - a.count || b.spent - a.spent)
-      .slice(0, 5),
     orders,
   };
 }

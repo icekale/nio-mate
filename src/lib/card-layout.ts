@@ -55,8 +55,7 @@ export const VEHICLE_CARDS: CardDef[] = [
 
 export const ORDER_CARDS: CardDef[] = [
   { id: "order_overview", label: t`订单概览`, description: t`总数与分类` },
-  { id: "swap_stats", label: t`换电统计`, description: t`花费与完成次数` },
-  { id: "top_stations", label: t`常用换电站`, description: t`Top 换电站` },
+  { id: "upgrade_stats", label: t`灵活升级`, description: t`花费与完成次数` },
 ];
 
 function defaultLayout(defs: CardDef[]): CardLayoutState {

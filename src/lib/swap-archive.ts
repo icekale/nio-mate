@@ -136,6 +136,11 @@ export function batteryStays({ swaps, days = {}, odometerKm }: SwapArchive, now 
   }).reverse();
 }
 
+/** 现在这块之前换上的同容量电池满电各能存几度，旧的在前。和 `kwh` 差一成以上的是另一种容量，不比 */
+export const earlierBatteries = (stays: BatteryStay[], kwh: number, most = 12): Array<{ from: number; kwh: number }> =>
+  stays.filter(stay => stay.to !== null).flatMap(({ from, capacityKwh }) => capacityKwh !== null && Math.abs(capacityKwh / kwh - 1) < 0.1 ? [{ from, kwh: capacityKwh }] : [])
+    .slice(0, most).reverse();
+
 export type LocatedStation = SwapStation & { lat: number; lng: number };
 export const isLocated = (station: SwapStation): station is LocatedStation => station.lat !== null && station.lng !== null;
 

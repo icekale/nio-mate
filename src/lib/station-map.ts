@@ -76,6 +76,21 @@ export function visitCounts(stations: Array<Pick<SwapStation, "name" | "count">>
   return counts;
 }
 
+const ASKED = "nio-station";
+/** 换电档案和加电地图互相点过去时要看的那座站；换页会重新载入，所以记在这个标签页里。有位置的带上，用 GCJ-02 */
+export interface AskedStation { name: string; at?: MapPoint }
+export function askStation(station: AskedStation): void {
+  try { sessionStorage.setItem(ASKED, JSON.stringify(station)); } catch { /* 照样打开，只是没有选中 */ }
+}
+/** 取走后就没有了，以后再打开不受影响 */
+export function takeStation(): AskedStation | null {
+  try {
+    const asked = JSON.parse(sessionStorage.getItem(ASKED) ?? "null") as AskedStation | null;
+    sessionStorage.removeItem(ASKED);
+    return asked;
+  } catch { return null; }
+}
+
 export function shownStations(stations: MapStation[], kinds: ReadonlySet<StationKind>, openOnly: boolean): MapStation[] {
   return stations.filter(station => kinds.has(station.kind) && !(openOnly && station.closed));
 }

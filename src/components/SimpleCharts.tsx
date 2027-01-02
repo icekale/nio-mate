@@ -20,37 +20,10 @@ export function LoadNote({ error, kept }: { error: string; kept?: boolean }) {
   return kept ? null : <p className="muted" role="status">{t`正在读取…`}</p>;
 }
 
-export interface LinePoint { label: string; value: number }
-
-/** 单条折线，`marks` 为需要竖线标出的横坐标 */
-export function LineChart({ title, points, format, marks = [], markLabel }: {
-  title: string; points: LinePoint[]; format: (value: number) => string; marks?: string[]; markLabel?: string;
-}) {
-  const values = points.map(point => point.value);
-  const [low, high] = [Math.min(...values), Math.max(...values)];
-  const margin = Math.max((high - low) * 0.2, high * 0.02, 1);
-  const [bottom, top] = [Math.max(0, low - margin), high + margin];
-  const x = (i: number) => points.length > 1 ? i / (points.length - 1) * 100 : 50;
-  const y = (value: number) => 100 - (value - bottom) / (top - bottom) * 100;
-  const shown = marks.map(mark => points.findIndex(point => point.label >= mark)).filter(i => i > 0);
-  return <figure className="line-chart">
-    <div className="line-plot">
-      <span className="stat-note">{format(top)}</span><span className="stat-note">{format(bottom)}</span>
-      <svg viewBox="0 0 100 100" preserveAspectRatio="none" role="img"
-        aria-label={t`${title}，${points[0].label} 为 ${format(values[0])}，${points[points.length - 1].label} 为 ${format(values[values.length - 1])}`}>
-        {shown.map(i => <line key={i} x1={x(i)} x2={x(i)} y1="0" y2="100" />)}
-        <polyline points={points.map((point, i) => `${x(i)},${y(point.value)}`).join(" ")} />
-      </svg>
-      {points.map((point, i) => points.length <= 120 && <i key={point.label} style={{ left: `${x(i)}%`, top: `${y(point.value)}%` }} title={t`${point.label}：${format(point.value)}`} />)}
-    </div>
-    <figcaption className="stat-note"><span>{points[0].label}</span>{shown.length > 0 && markLabel && <span>{t`竖线：${markLabel}`}</span>}<span>{points[points.length - 1].label}</span></figcaption>
-  </figure>;
-}
-
-/** 横条列表；`share` 为条长占比（0–1） */
-export function Bars({ rows }: { rows: Array<{ label: string; value: string; share: number; tone?: string }> }) {
+/** 横条列表；`share` 为条长占比（0–1），`now` 为现在所在的一档，其余的颜色变浅 */
+export function Bars({ rows }: { rows: Array<{ label: string; value: string; share: number; tone?: string; now?: boolean }> }) {
   return <ul className="bar-list">
-    {rows.map(row => <li key={row.label}><span>{row.label}</span><i><b className={row.tone} style={{ width: `${Math.max(0, Math.min(1, row.share)) * 100}%` }} /></i><small>{row.value}</small></li>)}
+    {rows.map(row => <li key={row.label} aria-current={row.now || undefined}><span>{row.label}</span><i><b className={row.tone} style={{ width: `${Math.max(0, Math.min(1, row.share)) * 100}%` }} /></i><small>{row.value}</small></li>)}
   </ul>;
 }
 

@@ -298,9 +298,9 @@ export function linkCardForRoute(route) {
   if (route === 'details') {
     return {
       title: t`车辆详情`,
-      message: t`车辆详情已拆分到独立页面：能源记录、行程轨迹、车辆状态与设置。请选择要查看的内容。`,
+      message: t`车辆详情已拆分到独立页面：充换电记录、行程轨迹、车辆状态与设置。请选择要查看的内容。`,
       links: [
-        [t`查看能源记录`, '#energy', true],
+        [t`查看充换电记录`, '#energy', true],
         [t`查看行程`, '#drives'],
         [t`查看车辆状态`, '#states'],
         [t`打开设置`, '#settings'],
@@ -309,12 +309,12 @@ export function linkCardForRoute(route) {
   }
   const title = route === 'tasks' ? t`自动任务` : t`积分签到`;
   const message = route === 'tasks'
-    ? t`自动任务已从模块视图中移出，当前页面不再包含任务面板。你可以继续查看能源记录或调整设置。`
-    : t`积分签到已从模块视图中移出，当前页面不再包含签到面板。你可以继续查看能源记录或调整设置。`;
+    ? t`自动任务已从模块视图中移出，当前页面不再包含任务面板。你可以继续查看充换电记录或调整设置。`
+    : t`积分签到已从模块视图中移出，当前页面不再包含签到面板。你可以继续查看充换电记录或调整设置。`;
   return {
     title,
     message,
-    links: [[t`前往能源`, '#energy', true], [t`打开设置`, '#settings']],
+    links: [[t`前往充换电记录`, '#energy', true], [t`打开设置`, '#settings']],
   };
 }
 

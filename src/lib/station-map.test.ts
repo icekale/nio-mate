@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import test from "node:test";
-import { batteryKwh, kmText, minutesText, movedAway, packOf, planConsumption, searchKm, shownStations, stationKey, swapBeside, usualConsumption, visitCounts, type MapStation } from "./station-map";
+import { askStation, batteryKwh, kmText, minutesText, movedAway, packOf, planConsumption, searchKm, shownStations, stationKey, swapBeside, takeStation, usualConsumption, visitCounts, type MapStation } from "./station-map";
 import type { DriveRecord } from "./timeline";
 
 test("看得见多大就查多大，其他品牌只查附近", () => {
@@ -73,4 +73,15 @@ test("规划用标称度数，电耗按实际能用的度数折算", () => {
 test("距离和时间的写法", () => {
   assert.deepEqual([kmText(0.199), kmText(1.848), kmText(1221.9)], ["199 米", "1.8 km", "1222 km"]);
   assert.deepEqual([minutesText(847), minutesText(120), minutesText(21), minutesText(0)], ["14 小时 7 分钟", "2 小时", "21 分钟", "0 分钟"]);
+});
+
+test("从另一页点过来的站只用一次，存的内容坏了也照样能打开", () => {
+  const kept = new Map<string, string>();
+  Object.defineProperty(globalThis, "sessionStorage", { configurable: true, value: { getItem: (key: string) => kept.get(key) ?? null, setItem: (key: string, value: string) => kept.set(key, value), removeItem: (key: string) => kept.delete(key) } });
+  assert.equal(takeStation(), null);
+  askStation({ name: "示例站", at: { lat: 30, lng: 120 } });
+  assert.deepEqual(takeStation(), { name: "示例站", at: { lat: 30, lng: 120 } });
+  assert.equal(takeStation(), null);
+  kept.set("nio-station", "{");
+  assert.equal(takeStation(), null);
 });

@@ -38,10 +38,10 @@ const GROUPS: &[(&str, &[Page])] = &[
     (
         "补能",
         &[
-            ("orders", "服务订单", Some(6)),
+            ("energy", "充换电记录", None),
             ("swaps", "换电档案", None),
-            ("energy", "能源", None),
             ("battery", "电池与续航", None),
+            ("orders", "服务订单", Some(6)),
         ],
     ),
     (

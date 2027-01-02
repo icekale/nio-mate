@@ -149,8 +149,8 @@ TeslaMate 依赖 1Hz streaming；NIO API 是签名 URL + 轮询（当前最短 1
 | TeslaMate | NIO Mate |
 |---|---|
 | Drives、Drive Details | 行程记录、行程地图：路线、速度和电量曲线、速度分布、爬升、能量回收、同一路线对比、导出 GPX 和 CSV |
-| Charges、Charge Details | 能源：功率、电量、电压和电流曲线，两次充电对比，分时电价。以前的充电从行程推算，地点取自路线，花费按围栏电价估算 |
-| Battery Health | 电池与续航：现在这块电池每月的满电度数和里程，满电标准续航 |
+| Charges、Charge Details | 充换电记录：功率、电量、电压和电流曲线，两次充电对比，分时电价。以前的充电从行程推算，地点取自路线，花费按围栏电价估算 |
+| Battery Health | 电池与续航：现在这块电池每月的满电度数和里程；没有度数时看满电标准续航 |
 | Projected Range | 电池与续航：真实续航，按气温分档 |
 | Vampire Drain | 电池与续航：每月停车掉电；单次停车在记录时间线，单个地点在地点与足迹 |
 | Efficiency | 电池与续航的车速和电耗，历史趋势的行驶电耗和综合电耗 |

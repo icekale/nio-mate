@@ -271,7 +271,8 @@ html.embedded { color-scheme: light; --stage: linear-gradient(180deg, var(--sky)
 
 .workspace .swap-page { margin-top: 0; }
 .workspace .swap-page .swap-section-body { padding: 0; border: 0; background: none; }
-.workspace .swap-page .order-table-section { margin-top: 14px; padding: 16px; border: 1px solid var(--stroke); border-radius: var(--radius-card); background: var(--card); }
+.page-orders > .page-tabs { margin-bottom: 14px; }
+.workspace .swap-page .order-table-section { margin: 0 0 14px; padding: 16px; border: 1px solid var(--stroke); border-radius: var(--radius-card); background: var(--card); }
 .workspace .swap-grid .dash-card { min-height: 0; }
 
 /* 放在网页首页里的一段：没有自己的底色和边距，弹出的框放在看得见的那一截里 */
@@ -599,7 +600,7 @@ html.part { overflow: hidden; }
 .maintenance { margin-bottom: 14px; }
 .maintenance h2 { margin: 0; font-size: var(--card-title-size); font-weight: 600; }
 .maintenance > p { margin: 6px 0 4px; }
-.maintenance ul { margin: 0; padding: 0; max-height: 380px; overflow-y: auto; list-style: none; }
+.maintenance ul { margin: 0; padding: 0; list-style: none; }
 .maintenance li { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 8px 16px; padding: 10px 0; border-top: 1px solid var(--stroke); font-size: var(--size-text); }
 .maintenance li > span { flex: 1 1 180px; min-width: 0; display: grid; gap: 2px; }
 .maintenance small { color: var(--muted); font-size: var(--size-small); overflow-wrap: anywhere; }
@@ -658,20 +659,13 @@ html.part { overflow: hidden; }
 .stat-chart h3 { margin: 16px 0 8px; font-size: var(--size-text); }
 .battery-change { margin: 10px 0; display: flex; flex-wrap: wrap; align-items: baseline; gap: 4px 10px; }
 .battery-change strong { font-size: 22px; }
-.line-chart { margin: 12px 0 0; }
-.line-plot { position: relative; height: 170px; border-block: 1px solid var(--stroke); }
-.line-plot > .stat-note { position: absolute; left: 0; top: 2px; padding-right: 4px; background: var(--card); z-index: 1; }
-.line-plot > .stat-note + .stat-note { top: auto; bottom: 2px; }
-.line-plot svg { width: 100%; height: 100%; overflow: visible; }
-.line-plot polyline { fill: none; stroke: var(--stat-charge); stroke-width: 2; vector-effect: non-scaling-stroke; }
-.line-plot line { stroke: var(--stat-swap); stroke-width: 1; stroke-dasharray: 4 4; vector-effect: non-scaling-stroke; }
-.line-plot i { position: absolute; width: 7px; height: 7px; margin: -3.5px 0 0 -3.5px; border-radius: 50%; background: var(--stat-charge); }
-.line-chart figcaption { display: flex; justify-content: space-between; margin-top: 6px; }
 .bar-list { margin: 10px 0 0; padding: 0; list-style: none; display: grid; gap: 8px; font-size: var(--size-text); }
 .bar-list li { display: grid; grid-template-columns: minmax(72px, auto) minmax(0, 1fr) minmax(56px, auto); align-items: center; gap: 10px; }
 .bar-list i { height: 8px; border-radius: 4px; background: var(--hover); overflow: hidden; }
 .bar-list b { display: block; height: 100%; border-radius: 4px; background: var(--stat-charge); }
 .bar-list small { font-size: var(--size-small); color: var(--muted); text-align: right; }
+.bar-list:has([aria-current]) li:not([aria-current]) b { opacity: .4; }
+.bar-list [aria-current] { font-weight: 600; }
 .hour-chart { display: grid; grid-template-columns: repeat(24, 1fr); grid-template-rows: 80px auto; gap: 4px 2px; align-items: end; font-size: var(--size-tiny); color: var(--muted); }
 .hour-chart i { grid-row: 1; min-height: 2px; border-radius: 3px 3px 0 0; background: var(--stat-charge); }
 .hour-chart span { grid-row: 2; }
@@ -716,6 +710,15 @@ html.part { overflow: hidden; }
 .place-facts { margin: 10px 0; display: grid; grid-template-columns: repeat(auto-fit, minmax(120px, 1fr)); gap: 8px; font-size: var(--size-text); }
 .place-facts dt { font-size: var(--size-small); color: var(--muted); }
 .place-facts dd { margin: 0; }
+/* 各卡片高矮差得多，不拉成一样高 */
+.battery-page .stat-charts { align-items: start; }
+.battery-page .stat-chart > :last-child { margin-bottom: 0; }
+.statistics .reach { white-space: normal; font-size: var(--size-text); }
+.statistics .reach :is(th, td) { padding-inline: 10px 0; }
+.statistics .reach th:first-child { padding-left: 0; overflow-wrap: anywhere; }
+.statistics .reach :is(td, thead th) { white-space: nowrap; font-variant-numeric: tabular-nums; }
+.statistics .reach thead th { font-size: var(--size-small); color: var(--muted); }
+.statistics .reach .short { color: var(--red-text); font-weight: 600; }
 .route-list { margin: 10px 0 0; padding: 0; list-style: none; display: grid; gap: 10px; font-size: var(--size-text); }
 .route-list li { display: grid; gap: 2px; }
 .route-list small { color: var(--muted); font-size: var(--size-small); }
@@ -882,6 +885,7 @@ html.part { overflow: hidden; }
 .station-now h4 { margin: 10px 0 0; color: var(--muted); font-size: var(--size-small); font-weight: 500; }
 .stations .station-now .place-facts { grid-template-columns: repeat(3, auto); }
 .stations .stat-legend i { border-radius: 50%; }
+.stations .timeline-preset > i { display: inline-block; width: 9px; height: 9px; margin-right: 6px; border-radius: 50%; }
 .map-again { position: absolute; z-index: 1; top: 10px; left: 50%; min-height: 32px; padding: 0 16px; transform: translateX(-50%); border: 0; border-radius: 999px; background: #fff; box-shadow: 0 1px 4px rgb(0 0 0 / 25%); color: #005e69; font-size: var(--size-text); font-weight: 600; cursor: pointer; }
 .stations .places-panel > p, .plan-panel > p { margin: 0; }
 .stations .places-panel > .problem, .plan-panel > .problem { padding: 10px 12px; font-size: var(--size-text); }
@@ -908,13 +912,18 @@ html.part { overflow: hidden; }
   .stations .plan-panel { flex: 1; overflow-y: auto; }
   .stations .plan-panel .place-list { overflow: visible; }
 }
-@container (max-width: 819px) { .plan-panel .place-list { max-height: none; } }
+@container (max-width: 819px) {
+  /* 列表跟着整页滚动；在地图上点的那座排到最前面 */
+  .stations .place-list { display: flex; flex-direction: column; max-height: none; overflow: visible; }
+  .stations .place-list > .from-map { order: -1; }
+}
 .journey-days, .journey-days ul { margin: 10px 0 0; padding: 0; list-style: none; display: grid; gap: 8px; font-size: var(--size-text); }
 .journeys .timeline-preset small { margin-left: 6px; font-size: var(--size-tiny); font-weight: 400; }
 .journey-form { display: grid; grid-template-columns: repeat(auto-fit, minmax(180px, 1fr)); gap: 12px; }
 .journey-form :is(h2, .wide) { grid-column: 1 / -1; }
 .journey-form label { display: grid; gap: 4px; font-size: var(--size-small); color: var(--muted); }
 .journey-actions { display: flex; gap: 8px; }
+:is(.swap-archive, .stations) .journey-actions { flex-wrap: wrap; }
 .fuel-edit { margin-top: 12px; }
 .fuel-edit > summary { font-size: var(--size-text); }
 .fuel-edit > form { margin-top: 12px; }

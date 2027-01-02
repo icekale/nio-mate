@@ -1250,43 +1250,24 @@ a {
   font-size: var(--size-text);
 }
 
-.swap-station-row {
-  display: grid;
-  gap: 6px;
-}
-
-.swap-station-meta {
-  display: flex;
-  justify-content: space-between;
-  gap: 10px;
-  font-size: var(--size-small);
-}
-
-.swap-station-name {
-  font-weight: 500;
-  line-height: 1.4;
-}
-
-.swap-station-sub {
-  color: var(--muted);
-  white-space: nowrap;
-}
-
-.swap-station-bar {
-  height: 6px;
-  border-radius: 999px;
-  background: var(--surface-2);
-  overflow: hidden;
-}
-
-.swap-station-fill {
-  height: 100%;
-  border-radius: inherit;
-  background: var(--blue);
-}
-
 .swap-drawer {
   margin-top: 14px;
+}
+
+.order-find {
+  display: flex;
+  gap: 8px;
+  margin-bottom: 12px;
+}
+
+.order-find input {
+  flex: 1;
+  min-width: 0;
+}
+
+.order-more {
+  display: block;
+  margin: 12px auto 0;
 }
 
 .order-type-chips {
@@ -1311,11 +1292,6 @@ a {
   background: var(--accent);
   border-color: var(--accent);
   color: #fff;
-}
-
-.swap-station-list {
-  display: grid;
-  gap: 10px;
 }
 
 .swap-table-row-clickable {
@@ -1385,15 +1361,6 @@ a {
 .swap-table-hint {
   margin: 10px 0 0;
   font-size: var(--size-small);
-}
-
-.swap-card-divider {
-  margin: 4px 0 2px;
-  padding-top: 10px;
-  border-top: 1px solid var(--stroke);
-  font-size: var(--size-small);
-  font-weight: 600;
-  color: var(--text);
 }
 
 .swap-table-wrap {

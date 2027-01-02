@@ -1,7 +1,7 @@
 import assert from "node:assert/strict";
 import test from "node:test";
-import { analyzeServiceOrders, orderAmount, orderDetailLines, shortStationName, type ChangeResponse, type ServiceOrder } from "./change";
-import { batteryStays, costOf, gapText, longTrips, perkReview, swapBill, swapBills, swapCosts, usualGap, type Swap } from "./swap-archive";
+import { findOrders, orderAmount, orderDetailLines, orderYears, shortStationName, type ServiceOrder } from "./change";
+import { batteryStays, costOf, earlierBatteries, gapText, longTrips, perkReview, swapBill, swapBills, swapCosts, usualGap, type Swap } from "./swap-archive";
 
 const HOUR = 3600_000;
 const swaps = (...hours: number[]): Swap[] => hours.map(hour => ({ startAt: hour * HOUR, station: "站", cost: hour === 0 ? null : 90 }));
@@ -27,10 +27,18 @@ test("服务订单：用权益的换电按实付算，仍能看到原价", () =>
   const orders = [order({ payment: { paid: 0, coveredBy: "终身免费换电权益" } }), order({ payment: { paid: 50, coveredBy: "加电补贴" } }),
     order({ isRight: true, payDesc: "¥ 127.89 + 车主权益支付" }), order({})];
   assert.deepEqual(orders.map(orderAmount), ["免费（原价 ¥127.89）", "¥50.00（原价 ¥127.89）", "¥ 127.89 + 车主权益支付", "¥ 127.89"]);
-  const summary = analyzeServiceOrders({ resultData: { data: [...orders, order({ orderStatus: "255", isRight: true })] } } as ChangeResponse);
-  assert.equal(summary.swapSpent, 177.89);
-  // 取消的那笔不算
-  assert.equal(summary.swapSaved.toFixed(2), "333.67");
+});
+
+test("服务订单按年份和写的字找，几个词都要对得上", () => {
+  const order = (orderNo: string, day: string, orderName: string, resourceAddress: string) => ({ orderNo, orderName, resourceAddress, orderType: orderName, createTime: Date.parse(`${day}T12:00+08:00`), orderStatusName: "已完成" }) as ServiceOrder;
+  const orders = [order("SO3", "2026-05-01", "换电服务", "东湖公园 蔚来换电站"), order("SO2", "2025-12-30", "充电", "东湖公园"), order("SO1", "2025-03-01", "换电服务", "城北体育中心")];
+  const found = (year: number, text: string) => findOrders(orders, year, text).map(({ orderNo }) => orderNo);
+  assert.deepEqual(orderYears(orders), [2026, 2025]);
+  assert.deepEqual(found(0, ""), ["SO3", "SO2", "SO1"]);
+  assert.deepEqual(found(2025, ""), ["SO2", "SO1"]);
+  assert.deepEqual(found(0, " 东湖  换电 "), ["SO3"]);
+  assert.deepEqual(found(2025, "so1"), ["SO1"]);
+  assert.deepEqual(found(2026, "城北"), []);
 });
 
 test("服务订单的详情不写蔚来完成后也不更新的「正在匹配专员接单」", () => {
@@ -68,6 +76,11 @@ test("每次换电算出补了几度和每度的价钱，每块电池算出里�
   assert.equal(week.km, 230); near(week.consumption!, 20); near(week.capacityKwh!, 90);
   assert.equal(hours.km, 270); near(hours.consumption!, 20);
   assert.deepEqual([first.km, first.consumption, first.capacityKwh], [null, null, null]);
+
+  // 现在这块、容量不明的和另一种容量的都不拿来比
+  const stay = (from: number, to: number | null, capacityKwh: number | null) => ({ from, to, km: null, consumption: null, capacityKwh });
+  const stays = [stay(6, null, 73), stay(5, 6, 72.8), stay(4, 5, null), stay(3, 4, 97), stay(2, 3, 73.3), stay(1, 2, 74)];
+  assert.deepEqual(earlierBatteries(stays, 73, 2), [{ from: 2, kwh: 73.3 }, { from: 5, kwh: 72.8 }]);
 });
 
 test("换电均价含只有订单的免费换电，订单的零度或负数保留在单笔记录里", () => {
