@@ -346,6 +346,7 @@ The development server forwards `/api` and `/data` to `http://localhost:17861`. 
 - **Mac app: the desktop widget comes in small and medium**: right-click the widget to choose. Medium puts the figures on the left and the car on the right, like the medium system widget. Small is still the default, and your choice is remembered. Several cars at once always take the medium size.
 - **Mac app: the right-click menu of the menu bar icon is fully translated**: on a Mac set to Chinese, "Show Panel", "Hide Panel" and "Quit" were still in English, and two other menu items showed a stray note.
 - **Go back right from a chart**: after you click a bar to open a year or a month, on the statistics overview or under "Timeline", the chart itself has a "Back" button, so you no longer have to scroll to the top of the page.
+- **Battery capacity: which number to enter**: the "Usable battery capacity" setting now says to enter the usable capacity, because the nominal one makes the calculated energy use too high. No need to adjust it when a swapped battery is below 100%: energy use is based on the energy actually used. Once NIO provides a reading, that is used instead. The calculation has not changed.
 
 ### v2.19.0
 
