@@ -3,11 +3,11 @@ import { fromServer, t } from "../../apps/web/i18n.js";
 import type { ChangeResponse } from "./change";
 import { normalizeCheckinData, type CheckinData } from "./checkin";
 import { localDayKey } from "./date-utils";
-import { localFetch, ofCar, rewardsNamed, workspaceKey } from "./local-api";
+import { localFetch, ofCar, rewardsNamed } from "./local-api";
 import type { NioErrorKind } from "./nio-api-errors";
 import { isPowerFile, type PowerFile } from "./power";
-import { isDailyFile, isJourneyFile, type DailyFile, type JourneyFile, type JourneyHistoryItem } from "./trip";
-import { extractVehicleStatus, normalizeVehicleResponse, parseSnapshotHistory, type VehicleResponse, type VehicleSnapshot } from "./vehicle";
+import { isDailyFile, isJourneyFile, type DailyFile, type JourneyFile } from "./trip";
+import { normalizeVehicleResponse, type VehicleResponse } from "./vehicle";
 
 /** 上次读取的结果 */
 export interface FetchMeta {
@@ -57,35 +57,6 @@ export async function fetchVehicleData(car?: string): Promise<VehicleResponse | 
   return normalizeVehicleResponse(await contentOf(response, "vehicle"));
 }
 
-/** 只看车在不在开、有没有在装新软件，用来决定隔多久再读 */
-export const peekVehicleSignals = () => optional("vehicle", content => {
-  const status = extractVehicleStatus(content);
-  return status && { vehicleState: status.exterior_status.vehicle_state, fotaStatus: status.fota_status.fota_status };
-});
-
-export const fetchServerHistory = () => optional("history", parseSnapshotHistory);
-
-/** 服务器没有 history.json 时，采样记在浏览器里。按车打开的页面不用：浏览器里分不清是哪辆 */
-const HISTORY = "nio_vehicle_history_v1";
-const ownHistory = () => !window.nioAccount && !workspaceKey;
-
-export function loadHistory(): VehicleSnapshot[] {
-  try {
-    return (ownHistory() && parseSnapshotHistory(JSON.parse(localStorage.getItem(HISTORY) ?? "[]"))) || [];
-  } catch {
-    return [];
-  }
-}
-
-export function saveHistory(history: VehicleSnapshot[]): void {
-  if (!ownHistory()) return;
-  try {
-    localStorage.setItem(HISTORY, JSON.stringify(history));
-  } catch (err) {
-    console.warn(t`[dashboard] 无法写入本地历史缓存:`, err);
-  }
-}
-
 /* ---------- 上次读取的结果 ---------- */
 
 /** 失败的原因是服务器写的中文。这里没有经过 response.json()，要自己换成英文 */
@@ -116,9 +87,6 @@ export async function fetchCheckinData(): Promise<CheckinData | null> {
 export const fetchJourneyData = () => optional<JourneyFile>("journey", only(isJourneyFile));
 export const fetchDailyData = () => optional<DailyFile>("daily", only(isDailyFile));
 export const fetchPowerData = () => optional<PowerFile>("power", only(isPowerFile));
-export const fetchJourneyHistory = async () =>
-  await optional<JourneyHistoryItem[]>("journey-history", only((content): content is JourneyHistoryItem[] => Array.isArray(content))) ?? [];
-
 /** 还没有订单时为 null；读不到时报错，不然页面会当作没有 */
 export async function fetchChangeData(car?: string): Promise<ChangeResponse | null> {
   const response = await dataFile("change", car);

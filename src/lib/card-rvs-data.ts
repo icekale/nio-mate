@@ -43,6 +43,9 @@ export function isCardEmpty(
   });
 }
 
+/** 读数来自车况接口的卡片，可以看原始数据 */
+export const hasRawData = (card: string) => card === "warnings" || card in BLOCKS;
+
 /** 卡片的原始数据；应该有却没有上报的写成 null */
 export function getCardRvsPayload(response: VehicleResponse, card: string, checkin?: CheckinData | null): Block {
   const data = response.data as unknown as Block, status = isRecord(data.status) ? data.status : {};

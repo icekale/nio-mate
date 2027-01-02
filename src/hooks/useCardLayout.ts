@@ -1,42 +1,13 @@
-import { useCallback, useEffect, useState } from "react";
-import {
-  type CardDef,
-  type CardLayoutState,
-  type CardSection,
-  CARD_LAYOUT_HYDRATE_EVENT,
-  loadCardLayout,
-  saveCardLayout,
-} from "../lib/card-layout";
+import { useEffect, useState } from "react";
+import { CARD_LAYOUT_EVENT, loadCardLayout, saveCardLayout, type CardLayoutState, type CardSection } from "../lib/card-layout";
 
-const EVENT = "nio-card-layout-change";
-
-export function useCardLayout(section: CardSection, defs: CardDef[]) {
-  const [layout, setLayout] = useState<CardLayoutState>(() => loadCardLayout(section, defs));
-
+/** 一组卡片的顺序和收起了哪几张。在别处改了，或从服务器读到后，这里跟着变 */
+export function useCardLayout(section: CardSection) {
+  const [layout, setLayout] = useState(() => loadCardLayout(section));
   useEffect(() => {
-    const reload = () => setLayout(loadCardLayout(section, defs));
-    const onExternalChange = (event: Event) => {
-      const detail = (event as CustomEvent<{ section?: CardSection }>).detail;
-      if (!detail?.section || detail.section === section) {
-        reload();
-      }
-    };
-    window.addEventListener(EVENT, onExternalChange);
-    window.addEventListener(CARD_LAYOUT_HYDRATE_EVENT, reload);
-    return () => {
-      window.removeEventListener(EVENT, onExternalChange);
-      window.removeEventListener(CARD_LAYOUT_HYDRATE_EVENT, reload);
-    };
-  }, [section, defs]);
-
-  const updateLayout = useCallback(
-    (next: CardLayoutState) => {
-      const merged = saveCardLayout(section, next, defs);
-      setLayout(merged);
-      window.dispatchEvent(new CustomEvent(EVENT, { detail: { section } }));
-    },
-    [section, defs],
-  );
-
-  return [layout, updateLayout] as const;
+    const read = () => setLayout(loadCardLayout(section));
+    window.addEventListener(CARD_LAYOUT_EVENT, read);
+    return () => window.removeEventListener(CARD_LAYOUT_EVENT, read);
+  }, [section]);
+  return [layout, (next: CardLayoutState) => void saveCardLayout(section, next)] as const;
 }

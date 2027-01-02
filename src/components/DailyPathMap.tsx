@@ -1,395 +1,140 @@
 import { t } from "../../apps/web/i18n.js";
-import { workspaceKey } from "../lib/local-api";
-import { Fragment, useEffect, useMemo, useState } from "react";
-import { CircleMarker, MapContainer, Marker, Polyline, TileLayer, Tooltip, useMap } from "react-leaflet";
+import { Fragment, useEffect, useMemo, useState, type CSSProperties } from "react";
 import L from "leaflet";
 import "leaflet/dist/leaflet.css";
-import markerIcon2x from "leaflet/dist/images/marker-icon-2x.png";
-import markerIcon from "leaflet/dist/images/marker-icon.png";
-import markerShadow from "leaflet/dist/images/marker-shadow.png";
-import { dailyPaths as pathsOf, fetchDayDrives, LISTED_DAYS, type DayTrip } from "../lib/daily-paths";
+import { CircleMarker, MapContainer, Marker, Polyline, TileLayer, Tooltip, useMap } from "react-leaflet";
+import { dailyPaths, fetchDayDrives, LISTED_DAYS, type DayTrip } from "../lib/daily-paths";
 import { dayLabel, fmtClock, localDayKey } from "../lib/date-utils";
-import { PATH_DRAWER_KEY, saveDrawerOpen } from "../lib/drawer-state";
 import { MAP_TILES, mapPoint } from "../lib/map-tiles";
 import { driveRoute } from "../lib/timeline";
 import type { Track } from "../lib/tracks";
+import { arrowsAlong, type Point } from "../lib/route-arrows";
 import { isValidGps } from "../lib/vehicle";
 import { LoadNote, useLoaded } from "./SimpleCharts";
 
-delete (L.Icon.Default.prototype as unknown as { _getIconUrl?: unknown })._getIconUrl;
-L.Icon.Default.mergeOptions({
-  iconRetinaUrl: markerIcon2x,
-  iconUrl: markerIcon,
-  shadowUrl: markerShadow,
+// 底图始终是浅色，颜色不随深色模式变化
+const TRIP_COLORS = ["#2563eb", "#dc2626", "#16a34a", "#9333ea", "#ea580c", "#0891b2"];
+const START = "#16a34a", END = "#dc2626", HERE = "#7c3aed";
+const colorOf = (order: number) => TRIP_COLORS[order % TRIP_COLORS.length];
+const lengthText = (km: number) => km < 0.1 ? `${Math.round(km * 1000)} m` : `${km.toFixed(km < 10 ? 2 : 1)} km`;
+const dot = (color: string, more = {}) => ({ color, fillColor: color, fillOpacity: 0.9, weight: 2, ...more });
+
+/** `line` 是地图上的坐标 */
+type Drawn = DayTrip & { line: Point[] };
+type Here = { lat: number; lng: number; ts: number };
+
+const arrowIcon = (turn: number, color: string) => L.divIcon({
+  className: "path-arrow-icon", iconSize: [20, 20], iconAnchor: [10, 10],
+  html: `<svg class="path-arrow-svg" viewBox="0 0 20 20" width="20" height="20" style="transform:rotate(${turn}deg)" aria-hidden="true"><path d="M10 2.5 16.5 17 10 13.8 3.5 17z" fill="${color}" stroke="#fff" stroke-width="1.5" stroke-linejoin="round"/></svg>`,
 });
 
-const END_COLORS = ["#16a34a", "#dc2626"];
-const TRIP_COLORS = ["#2563eb", "#dc2626", "#16a34a", "#9333ea", "#ea580c", "#0891b2"];
-
-interface PathMapLeafletProps {
-  activeDay: string | null;
-  mapCenter: [number, number];
-  focusPositions: [number, number][];
-  allTrips: DayTrip[];
-  highlightedTripIndex: number | null;
-  showCurrent: boolean;
-  current?: { lat: number; lng: number; ts: number } | null;
-  open: boolean;
-}
-
-function MapLayout({ positions, enabled }: { positions: [number, number][]; enabled: boolean }) {
+/** 画面对准这些点。地图刚放进页面时可能还没有大小，有了再对 */
+function Focus({ on }: { on: Point[] }) {
   const map = useMap();
-
+  // 每分钟会重新读一次。路线没有变就不动地图，用户可能正在拖着看
+  const where = [on.length, on[0], on[on.length - 1]].join();
   useEffect(() => {
-    if (!enabled) return;
-
-    const layout = () => {
+    const look = () => {
       map.invalidateSize({ animate: false });
-      if (positions.length === 0) return;
-      if (positions.length === 1) {
-        map.setView(positions[0], 15, { animate: false });
-        return;
-      }
+      if (!map.getSize().x) return false;
       // 换日子会换一张地图，动画没放完就拆掉会报错
-      map.fitBounds(L.latLngBounds(positions), { padding: [28, 28], maxZoom: 16, animate: false });
+      map.fitBounds(L.latLngBounds(on), { padding: [28, 28], maxZoom: on.length > 1 ? 16 : 15, animate: false });
+      return true;
     };
-
-    layout();
-    const raf = requestAnimationFrame(layout);
-    const t1 = window.setTimeout(layout, 120);
-    const t2 = window.setTimeout(layout, 400);
-    return () => {
-      cancelAnimationFrame(raf);
-      window.clearTimeout(t1);
-      window.clearTimeout(t2);
-    };
-  }, [map, enabled, positions]);
-
+    if (look()) return;
+    const sized = new ResizeObserver(() => { if (look()) sized.disconnect(); });
+    sized.observe(map.getContainer());
+    return () => sized.disconnect();
+  }, [map, where]);
   return null;
 }
 
-function bearingDeg(lat1: number, lng1: number, lat2: number, lng2: number): number {
-  const toRad = (d: number) => (d * Math.PI) / 180;
-  const dLng = toRad(lng2 - lng1);
-  const y = Math.sin(dLng) * Math.cos(toRad(lat2));
-  const x =
-    Math.cos(toRad(lat1)) * Math.sin(toRad(lat2)) -
-    Math.sin(toRad(lat1)) * Math.cos(toRad(lat2)) * Math.cos(dLng);
-  return ((Math.atan2(y, x) * 180) / Math.PI + 360) % 360;
+/** 选中的一段：画得粗一些，加上箭头和起点、终点 */
+function Shown({ trip: { index, drive, line }, color }: { trip: Drawn; color: string }) {
+  const arrows = useMemo(() => arrowsAlong(line).map(({ at, turn }) => ({ at, icon: arrowIcon(turn, color) })), [line, color]);
+  const end = (at: Point, tone: string, label: string, time: number) => <CircleMarker center={at} radius={7} pathOptions={dot(tone)}>
+    <Tooltip direction="top" offset={[0, -4]}>{t`第 ${index} 段 · ${label} · ${fmtClock(time)}`}</Tooltip>
+  </CircleMarker>;
+  return <>
+    {arrows.map(({ at, icon }, i) => <Marker key={i} position={at} icon={icon} interactive={false} />)}
+    {end(line[0], START, t`起点`, drive.startAt)}
+    {end(line[line.length - 1], END, t`终点`, drive.endAt)}
+  </>;
 }
 
-function segmentMeters(lat1: number, lng1: number, lat2: number, lng2: number): number {
-  const R = 6371000;
-  const toRad = (d: number) => (d * Math.PI) / 180;
-  const dLat = toRad(lat2 - lat1);
-  const dLng = toRad(lng2 - lng1);
-  const a =
-    Math.sin(dLat / 2) ** 2 +
-    Math.cos(toRad(lat1)) * Math.cos(toRad(lat2)) * Math.sin(dLng / 2) ** 2;
-  return 2 * R * Math.asin(Math.sqrt(a));
+function DayMap({ trips, shown, here }: { trips: Drawn[]; shown: Drawn; here: Point | null }) {
+  const whole = useMemo(() => trips.flatMap(trip => trip.line), [trips]);
+  return <div className="map-wrap path-map-wrap">
+    <MapContainer center={whole[0]} zoom={14} scrollWheelZoom className="map path-map">
+      <TileLayer {...MAP_TILES} />
+      <Focus on={shown.line.length ? shown.line : whole} />
+      {trips.map((trip, i) => trip.line.length > 1 && <Fragment key={trip.index}>
+        <Polyline positions={trip.line} pathOptions={{ color: colorOf(i), ...(trip === shown ? { weight: 6, opacity: 0.95 } : { weight: 3, opacity: 0.28 }) }} />
+        {trip === shown && <Shown trip={trip} color={colorOf(i)} />}
+      </Fragment>)}
+      {here && <CircleMarker center={here} radius={9} pathOptions={dot(HERE, { fillOpacity: 0.35, weight: 3 })}><Tooltip direction="top">{t`当前位置`}</Tooltip></CircleMarker>}
+    </MapContainer>
+  </div>;
 }
 
-interface PathArrow {
-  lat: number;
-  lng: number;
-  bearing: number;
-}
-
-function buildPathArrows(positions: [number, number][], maxArrows = 12): PathArrow[] {
-  if (positions.length < 2) return [];
-
-  const segmentCount = positions.length - 1;
-  const step = Math.max(1, Math.ceil(segmentCount / maxArrows));
-  const arrows: PathArrow[] = [];
-
-  for (let i = 0; i < segmentCount; i += step) {
-    const [lat1, lng1] = positions[i];
-    const [lat2, lng2] = positions[i + 1];
-    if (segmentMeters(lat1, lng1, lat2, lng2) < 8) continue;
-    arrows.push({
-      lat: (lat1 + lat2) / 2,
-      lng: (lng1 + lng2) / 2,
-      bearing: bearingDeg(lat1, lng1, lat2, lng2),
-    });
-  }
-
-  if (arrows.length === 0 && segmentCount > 0) {
-    const [lat1, lng1] = positions[0];
-    const [lat2, lng2] = positions[1];
-    arrows.push({
-      lat: (lat1 + lat2) / 2,
-      lng: (lng1 + lng2) / 2,
-      bearing: bearingDeg(lat1, lng1, lat2, lng2),
-    });
-  }
-
-  return arrows;
-}
-
-function createArrowIcon(bearing: number, color: string): L.DivIcon {
-  return L.divIcon({
-    className: "path-arrow-icon",
-    html: `<svg class="path-arrow-svg" width="22" height="22" viewBox="0 0 22 22" style="transform: rotate(${bearing}deg)" aria-hidden="true"><path d="M11 3 L18 17 L11 13 L4 17 Z" fill="${color}" stroke="#ffffff" stroke-width="1.5" stroke-linejoin="round"/></svg>`,
-    iconSize: [22, 22],
-    iconAnchor: [11, 11],
-  });
-}
-
-function PathMapLeaflet({
-  activeDay,
-  mapCenter,
-  focusPositions,
-  allTrips,
-  highlightedTripIndex,
-  showCurrent,
-  current,
-  open,
-}: PathMapLeafletProps) {
-  return (
-    <div className="map-wrap path-map-wrap">
-      <MapContainer
-        key={activeDay ?? "map"}
-        center={mapCenter}
-        zoom={14}
-        scrollWheelZoom
-        className="map path-map"
-      >
-        <TileLayer {...MAP_TILES} />
-        <MapLayout positions={focusPositions} enabled={open} />
-        {allTrips.map((trip, tripIdx) => {
-          const color = TRIP_COLORS[tripIdx % TRIP_COLORS.length];
-          const highlighted = trip.index === highlightedTripIndex;
-          const positions = tripPositions(trip);
-          const arrows = highlighted ? buildPathArrows(positions) : [];
-          return (
-            <Fragment key={`trip-layer-${trip.index}`}>
-              {positions.length >= 2 && (
-                <Polyline
-                  positions={positions}
-                  pathOptions={{
-                    color,
-                    weight: highlighted ? 6 : 3,
-                    opacity: highlighted ? 0.95 : 0.28,
-                  }}
-                />
-              )}
-              {arrows.map((arrow, i) => (
-                <Marker
-                  key={`arrow-${trip.index}-${i}`}
-                  position={[arrow.lat, arrow.lng]}
-                  icon={createArrowIcon(arrow.bearing, color)}
-                  interactive={false}
-                />
-              ))}
-              {highlighted && positions.length >= 2 && [positions[0], positions[positions.length - 1]].map((center, i) => (
-                <CircleMarker
-                  key={`end-${trip.index}-${i}`}
-                  center={center}
-                  radius={7}
-                  pathOptions={{ color: END_COLORS[i], fillColor: END_COLORS[i], fillOpacity: 0.9, weight: 2 }}
-                >
-                  <Tooltip direction="top" offset={[0, -4]}>{t`第 ${trip.index} 段 · ${i ? t`终点` : t`起点`} · ${fmtClock(i ? trip.drive.endAt : trip.drive.startAt)}`}</Tooltip>
-                </CircleMarker>
-              ))}
-            </Fragment>
-          );
-        })}
-        {showCurrent && current && (
-          <CircleMarker
-            center={mapPoint(current.lat, current.lng)}
-            radius={9}
-            pathOptions={{ color: "#7c3aed", fillColor: "#7c3aed", fillOpacity: 0.35, weight: 3 }}
-          >
-            <Tooltip direction="top">{t`当前位置`}</Tooltip>
-          </CircleMarker>
-        )}
-      </MapContainer>
+/** 一天的几段行程和它们的路线 */
+function Day({ trips, here }: { trips: Drawn[]; here: Point | null }) {
+  const [picked, setPicked] = useState(1);
+  /** 鼠标移到哪一段上，先看看它 */
+  const [hovered, setHovered] = useState<number | null>(null);
+  const trip = trips.find(({ index }) => index === picked) ?? trips[0];
+  const shown = trips.find(({ index }) => index === hovered) ?? trip;
+  const { index, drive } = trip, route = driveRoute(drive);
+  return <>
+    <div className="path-trip-tabs" role="tablist" aria-label={t`选择行程段`}>
+      {trips.map((each, i) => <button key={each.index} type="button" role="tab" aria-selected={each === trip} style={{ "--trip-color": colorOf(i) } as CSSProperties}
+        className={`path-trip-tab${each === trip ? " active" : ""}${each === shown ? " highlighted" : ""}`}
+        onClick={() => setPicked(each.index)} onMouseEnter={() => setHovered(each.index)} onMouseLeave={() => setHovered(null)}>
+        <span className="path-trip-tab-dot" aria-hidden="true" />
+        <span className="path-trip-tab-title">{t`第${each.index}段`}</span>
+        <span className="path-trip-tab-meta">{lengthText(each.drive.distanceKm)}</span>
+      </button>)}
     </div>
-  );
+    <p className="path-trip-detail-inline muted">{t`第 ${index} 段 · ${fmtClock(drive.startAt)} → ${fmtClock(drive.endAt)} · ${lengthText(drive.distanceKm)}`}
+      {route && ` · ${route}`}{trip.line.length < 2 && t` · 这一段还没有路线`}</p>
+    {trips.some(({ line }) => line.length > 0) && <DayMap trips={trips} shown={shown} here={here} />}
+  </>;
 }
 
-interface DailyPathMapProps {
+/** 每日行驶路径：选一天，再选一段，在地图上看怎么开的 */
+export function DailyPathMap({ tracks, stamp, current }: {
   /** 每次行程的路线，和上面的「轨迹与补能地点」是同一份 */
   tracks: Track[];
   stamp: unknown;
-  current?: { lat: number; lng: number; ts: number } | null;
-}
-
-function formatDistance(km: number): string {
-  if (km >= 10) return `${km.toFixed(1)} km`;
-  if (km >= 0.1) return `${km.toFixed(2)} km`;
-  return `${Math.round(km * 1000)} m`;
-}
-
-function tripPositions(trip: DayTrip): [number, number][] {
-  return trip.points.map(([lat, lng]) => mapPoint(lat, lng));
-}
-
-function TripSummary({ trip: { index, drive, points } }: { trip: DayTrip }) {
-  const route = driveRoute(drive);
-  return (
-    <p className="path-trip-detail-inline muted">
-      {t`第 ${index} 段 · ${fmtClock(drive.startAt)} → ${fmtClock(drive.endAt)} · ${formatDistance(drive.distanceKm)}`}
-      {route && ` · ${route}`}
-      {points.length < 2 && t` · 这一段还没有路线`}
-    </p>
-  );
-}
-
-export function DailyPathMap({ tracks, stamp, current }: DailyPathMapProps) {
+  current?: Here | null;
+}) {
   const { data: drives, error } = useLoaded(fetchDayDrives, stamp);
-  const [selectedDay, setSelectedDay] = useState<string | null>(null);
-  const [selectedTripIndex, setSelectedTripIndex] = useState<number | null>(null);
-  const [hoverTripIndex, setHoverTripIndex] = useState<number | null>(null);
-  const [open, setOpen] = useState(Boolean(window.nioAccount || workspaceKey));
+  const [open, setOpen] = useState(true);
+  /** 选过的那天；没选过，或者它已经不在列表里时，是最近的一天 */
+  const [picked, setPicked] = useState("");
+  const paths = useMemo(() => dailyPaths(drives ?? [], tracks).map(path => ({
+    ...path, trips: path.trips.map((trip): Drawn => ({ ...trip, line: trip.points.map(([lat, lng]) => mapPoint(lat, lng)) })),
+  })), [drives, tracks]);
+  const path = paths.find(({ day }) => day === picked) ?? paths[0];
+  const total = ({ trips, distanceKm }: typeof path) => t`${trips.length} 段 · ${lengthText(distanceKm)}`;
+  const here = path && current && isValidGps(current.lat, current.lng) && localDayKey(current.ts) === path.day ? mapPoint(current.lat, current.lng) : null;
 
-  const dailyPaths = useMemo(() => drives && open ? pathsOf(drives, tracks) : [], [drives, tracks, open]);
-
-  const activeDay = selectedDay ?? dailyPaths[0]?.day ?? null;
-  const activePath = dailyPaths.find((p) => p.day === activeDay) ?? null;
-  const activeTrip =
-    activePath && selectedTripIndex !== null
-      ? activePath.trips.find((t) => t.index === selectedTripIndex) ?? null
-      : null;
-
-  const highlightedTripIndex = hoverTripIndex ?? selectedTripIndex;
-
-  const allTrips = activePath?.trips ?? [];
-  const mapPositions = useMemo<[number, number][]>(() => {
-    if (allTrips.length === 0) return [];
-    return allTrips.flatMap((trip) => tripPositions(trip));
-  }, [allTrips]);
-
-  const focusPositions = useMemo<[number, number][]>(() => {
-    if (highlightedTripIndex === null) return mapPositions;
-    const trip = allTrips.find((t) => t.index === highlightedTripIndex);
-    if (!trip?.points.length) return mapPositions;
-    return tripPositions(trip);
-  }, [allTrips, highlightedTripIndex, mapPositions]);
-
-  useEffect(() => {
-    if (dailyPaths.length === 0) return;
-    const latest = dailyPaths[0].day;
-    setSelectedDay((prev) => {
-      if (!prev) return latest;
-      if (!dailyPaths.some((p) => p.day === prev)) return latest;
-      return prev;
-    });
-  }, [dailyPaths]);
-
-  useEffect(() => {
-    if (!activePath) {
-      setSelectedTripIndex(null);
-      setHoverTripIndex(null);
-      return;
-    }
-    setSelectedTripIndex((prev) => {
-      if (prev !== null && activePath.trips.some((t) => t.index === prev)) return prev;
-      return activePath.trips[0]?.index ?? null;
-    });
-  }, [activePath]);
-
-  const summaryMeta = activePath
-    ? t`${dayLabel(activePath.day)} · ${activePath.trips.length} 段 · ${formatDistance(activePath.distanceKm)}`
-    : open && drives ? t`最近没有行驶` : "";
-
-  const mapCenter =
-    mapPositions[0] ??
-    (current && isValidGps(current.lat, current.lng)
-      ? mapPoint(current.lat, current.lng)
-      : [39.9, 116.4]);
-
-  const showCurrent =
-    current &&
-    isValidGps(current.lat, current.lng) &&
-    activeDay === localDayKey(current.ts);
-
-  const showLeaflet = open && mapPositions.length > 0;
-
-  return (
-    <details
-      className="trend-drawer path-drawer"
-      open={open}
-      onToggle={(e) => {
-        const next = (e.currentTarget as HTMLDetailsElement).open;
-        setOpen(next);
-        saveDrawerOpen(PATH_DRAWER_KEY, next);
-      }}
-    >
-      <summary>
-        <span>{t`每日行驶路径`}</span>
-        <span className="drawer-summary-meta">{summaryMeta}</span>
-      </summary>
-
-      {open && (error || !drives) && <LoadNote error={error} kept={drives !== null} />}
-      {open && drives && dailyPaths.length === 0 && (
-        <p className="muted path-empty">{t`还没有行程。开车后，当天的路径会画在这里。`}</p>
-      )}
-
-      {open && dailyPaths.length > 0 && (
-        <>
-          <p className="muted path-empty">{t`列出最近 ${LISTED_DAYS} 个有行程的日子，更早的在「行程记录」里看。`}</p>
-          <div className="path-day-tabs" role="tablist" aria-label={t`选择日期`}>
-            {dailyPaths.map((path) => (
-              <button
-                key={path.day}
-                type="button"
-                role="tab"
-                aria-selected={path.day === activeDay}
-                className={`path-day-tab${path.day === activeDay ? " active" : ""}`}
-                onClick={() => setSelectedDay(path.day)}
-              >
-                <span className="path-day-tab-label">{dayLabel(path.day)}</span>
-                <span className="path-day-tab-meta">{t`${path.trips.length} 段 · ${formatDistance(path.distanceKm)}`}</span>
-              </button>
-            ))}
-          </div>
-
-          {activePath && (
-            <>
-              <div className="path-trip-tabs" role="tablist" aria-label={t`选择行程段`}>
-                {activePath.trips.map((trip, i) => {
-                  const color = TRIP_COLORS[i % TRIP_COLORS.length];
-                  const selected = trip.index === selectedTripIndex;
-                  const highlighted = trip.index === highlightedTripIndex;
-                  return (
-                    <button
-                      key={trip.index}
-                      type="button"
-                      role="tab"
-                      aria-selected={selected}
-                      className={`path-trip-tab${selected ? " active" : ""}${highlighted ? " highlighted" : ""}`}
-                      style={{ "--trip-color": color } as React.CSSProperties}
-                      onClick={() => setSelectedTripIndex(trip.index)}
-                      onMouseEnter={() => setHoverTripIndex(trip.index)}
-                      onMouseLeave={() => setHoverTripIndex(null)}
-                    >
-                      <span className="path-trip-tab-dot" aria-hidden="true" />
-                      <span className="path-trip-tab-title">{t`第${trip.index}段`}</span>
-                      <span className="path-trip-tab-meta">{formatDistance(trip.drive.distanceKm)}</span>
-                    </button>
-                  );
-                })}
-              </div>
-
-              {activeTrip && <TripSummary trip={activeTrip} />}
-
-              {showLeaflet && (
-                <PathMapLeaflet
-                    activeDay={activeDay}
-                    mapCenter={mapCenter as [number, number]}
-                    focusPositions={focusPositions}
-                    allTrips={allTrips}
-                    highlightedTripIndex={highlightedTripIndex}
-                    showCurrent={Boolean(showCurrent)}
-                    current={current}
-                    open={open}
-                  />
-              )}
-            </>
-          )}
-        </>
-      )}
-    </details>
-  );
+  return <details className="trend-drawer path-drawer" open={open} onToggle={event => setOpen(event.currentTarget.open)}>
+    <summary><span>{t`每日行驶路径`}</span>
+      <span className="drawer-summary-meta">{path ? t`${dayLabel(path.day)} · ${path.trips.length} 段 · ${lengthText(path.distanceKm)}` : drives && t`最近没有行驶`}</span></summary>
+    {/* 收起时把地图拿掉：藏着的地图没有大小，再打开时会画错 */}
+    {open && <>
+      {(error || !drives) && <LoadNote error={error} kept={drives !== null} />}
+      {drives && !path && <p className="muted path-empty">{t`还没有行程。开车后，当天的路径会画在这里。`}</p>}
+      {path && <>
+        <p className="muted path-empty">{t`列出最近 ${LISTED_DAYS} 个有行程的日子，更早的在「行程记录」里看。`}</p>
+        <div className="path-day-tabs" role="tablist" aria-label={t`选择日期`}>
+          {paths.map(each => <button key={each.day} type="button" role="tab" aria-selected={each === path} className={"path-day-tab" + (each === path ? " active" : "")} onClick={() => setPicked(each.day)}>
+            <span className="path-day-tab-label">{dayLabel(each.day)}</span><span className="path-day-tab-meta">{total(each)}</span>
+          </button>)}
+        </div>
+        <Day key={path.day} trips={path.trips} here={here} />
+      </>}
+    </>}
+  </details>;
 }

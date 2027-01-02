@@ -11,7 +11,7 @@ test("状态按编号或文字判断", () => {
 
 test("灵活升级只算完成的，399 元以内是日租", () => {
   const upgrade = (priceCash: string, orderStatus = "100") => order({ orderType: "battery_flexible_upgrade", priceCash, orderStatus });
-  const found = analyzeServiceOrders({ resultCode: "", resultDesc: "", resultData: { total: null, hasMore: false, data: [upgrade("99"), upgrade("399"), upgrade("980"), upgrade("980", "255"), order({ createTime: 9 })] } });
+  const found = analyzeServiceOrders([upgrade("99"), upgrade("399"), upgrade("980"), upgrade("980", "255"), order({ createTime: 9 })]);
   assert.deepEqual([found.upgradeCount, found.upgradeCompleted, found.upgradeDayCount, found.upgradeMonthCount, found.upgradeSpent], [4, 3, 2, 1, 1478]);
   assert.deepEqual(found.byType.map(({ label, count }) => [label, count]), [["灵活升级", 4], ["换电", 1]]);
   assert.equal(found.lastOrderTime, 9);

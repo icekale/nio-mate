@@ -302,7 +302,7 @@ npm ci
 npm run dev
 ```
 
-开发服务器会把 `/api` 和 `/data` 转发到 `http://localhost:17861`。后端在其他地址时设置 `NIO_DEV_BACKEND`。看板设置了访问密码时无法转发。登录页和网页版的设计变量集中在 `apps/web/tokens.css`。
+开发服务器会把 `/api` 和 `/data` 转发到 `http://localhost:17861`。后端在其他地址时设置 `NIO_DEV_BACKEND`。看板设置了访问密码时无法转发。打开后在顶上选一页，看到的就是网页版和 Mac 应用里的同一页；行程记录、充换电记录、软件更新和车辆与电池不在 `src/` 里，要在看板里看。登录页和网页版的设计变量集中在 `apps/web/tokens.css`。
 
 ### 项目结构
 

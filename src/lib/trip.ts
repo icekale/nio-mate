@@ -20,17 +20,6 @@ const wasRead = (raw: unknown) => typeof (raw as { at?: unknown } | null)?.at ==
 export const isDailyFile = (raw: unknown): raw is DailyFile => wasRead(raw);
 export const isJourneyFile = (raw: unknown): raw is JourneyFile => wasRead(raw);
 
-type JourneyPlace = { lat: number; lng: number; label?: string };
-/** 蔚来的一段行程，只有起点和终点。时间是毫秒，坐标是 GCJ-02 */
-export interface JourneyHistoryItem {
-  trip_id: string;
-  start_time: number;
-  end_time: number;
-  trip_odometer?: number;
-  start: JourneyPlace;
-  end: JourneyPlace;
-}
-
 /** 自己记录的行程换成「当日里程」和「最近行程」卡片的数据；行程从新到旧 */
 export function recordedTrips(
   drives: DriveRecord[],

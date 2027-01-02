@@ -63,9 +63,6 @@ export function resolveEntryDetail(entry: FetchLogEntry, logs: FetchLogEntry[], 
   return { kind: entry.slot, result: "pending", message: entry.slot === "stock_watch" ? t`检查进行中，请稍后刷新或展开查看结果` : t`拉取进行中，请稍后刷新或展开查看结果` };
 }
 
-/** 能不能点开，和点开后有没有内容用同一个判断 */
-export const entryHasDetail = (...asked: Parameters<typeof resolveEntryDetail>) => resolveEntryDetail(...asked) !== null;
-
 export const extractRawResponse = (detail: Block): unknown => detail.rawResponse ?? detail.raw ?? null;
 
 export function formatRawJson(raw: unknown): string {

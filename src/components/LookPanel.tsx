@@ -8,7 +8,7 @@ const LOOKS: [UiLook, string][] = [["classic", t`经典列表`], ["new", t`概�
 
 /** `cards` 是能不能选显示哪些卡片：这一项对所有设备一样，只有管理员能改；「提醒」也只有管理员有 */
 export function LookPanel({ cards = false }: { cards?: boolean }) {
-  const [look, setLook] = useState<UiLook>(() => readUiLook());
+  const [look, setLook] = useState(readUiLook);
   const [skin, setSkin] = useState(readChoice);
   return <>
     <section>

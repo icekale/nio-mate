@@ -19,8 +19,8 @@ export const str = (block: Block | null, key: string) => plain(block?.[key] === 
 
 export const onOff = (value: number | boolean | undefined) => value == null ? "—" : Number(value) >= 1 ? t`开启` : t`关闭‖开关`;
 
-/** 车窗开了百分之几 */
-export const windowPosLabel = (open: number) => open > 0 ? `${Math.round(open)}%` : t`关闭‖门`;
+/** 车窗开了百分之几；大于 100 是车不知道 */
+export const windowPosLabel = (open: number) => open > 100 ? "—" : open > 0 ? `${Math.round(open)}%` : t`关闭‖门`;
 
 /** 充到多少会停。`lock_soc` 一直有值，锁定打开时才算数 */
 export function chargeLimit(soc: object | null | undefined): number | null {

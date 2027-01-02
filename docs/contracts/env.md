@@ -22,7 +22,7 @@
 
 | 变量 | 敏感 | 默认 | 说明 | 读取位置 |
 | --- | --- | --- | --- | --- |
-| `NIO_VEHICLE_API_URL` | 是 | （空） | 手动模式完整请求 URL（含 sign / timestamp）；留空时走蔚来账号会话或 widget 模式。 | crates/nio-mated/src/quick_auth.rs<br>crates/nio-mated/src/workspace.rs<br>src-tauri/src/main.rs<br>src/components/EnvConfigForm.tsx<br>src/lib/env-config.ts |
+| `NIO_VEHICLE_API_URL` | 是 | （空） | 手动模式完整请求 URL（含 sign / timestamp）；留空时走蔚来账号会话或 widget 模式。 | crates/nio-mated/src/quick_auth.rs<br>crates/nio-mated/src/workspace.rs<br>src-tauri/src/main.rs<br>src/lib/env-config.ts |
 | `NIO_VEHICLE_ACCESS_TOKEN` | 是 | （空） | Authorization Bearer Token；签到与换电在各自 Token 缺省时回退到此值。 | crates/nio-mated/src/change.rs<br>crates/nio-mated/src/checkin.rs<br>crates/nio-mated/src/quick_auth.rs<br>crates/nio-mated/src/workspace.rs<br>src-tauri/src/main.rs<br>src/lib/env-config.ts |
 | `NIO_VEHICLE_USER_AGENT` | 否 | — | 缺省时 nio-api / widget / 签到各用内置 UA；组件模式与 RVS 模式内置 UA 不同。 | crates/nio-mated/src/checkin.rs<br>crates/nio-mated/src/workspace.rs<br>src/lib/env-config.ts |
 | `NIO_VEHICLE_API_METHOD` | 否 | `GET` | 统一转大写；非 GET/HEAD 且提供 body 时自动补 Content-Type: application/json。 | crates/nio-mated/src/workspace.rs<br>src/lib/env-config.ts |
@@ -73,14 +73,14 @@
 
 | 变量 | 敏感 | 默认 | 说明 | 读取位置 |
 | --- | --- | --- | --- | --- |
-| `NIO_CHANGE_API_URL` | 是 | （空） | 换电/服务订单完整请求 URL；空值与 NIO_CHANGE_API_MODE 决定 cursor/raw/params 模式。 | crates/nio-mated/src/change.rs<br>crates/nio-mated/src/quick_auth.rs<br>crates/nio-mated/src/workspace.rs<br>src/components/EnvConfigForm.tsx<br>src/lib/env-config.ts |
+| `NIO_CHANGE_API_URL` | 是 | （空） | 换电/服务订单完整请求 URL；空值与 NIO_CHANGE_API_MODE 决定 cursor/raw/params 模式。 | crates/nio-mated/src/change.rs<br>crates/nio-mated/src/quick_auth.rs<br>crates/nio-mated/src/workspace.rs<br>src/lib/env-config.ts |
 | `NIO_CHANGE_ACCESS_TOKEN` | 是 | （空） | 换电 Token；请求时按 NIO_CHANGE_ACCESS_TOKEN → NIO_ACCESS_TOKEN → NIO_VEHICLE_ACCESS_TOKEN 去重依次尝试。 | crates/nio-mated/src/change.rs<br>crates/nio-mated/src/quick_auth.rs<br>crates/nio-mated/src/workspace.rs<br>src-tauri/src/main.rs<br>src/lib/env-config.ts |
 | `NIO_CHANGE_USER_AGENT` | 否 | `NextevCar/6.3.0 (com.do1.WeiLaiApp; build:2586; iOS 26.2.1)` | 缺省用内置 NextevCar UA；空字符串时因 \|\| 也回退内置 UA。 | crates/nio-mated/src/change.rs<br>crates/nio-mated/src/workspace.rs<br>src/lib/env-config.ts |
 | `NIO_CHANGE_MOBILEINFO` | 是 | — | 仅在显式非空时发送 mobileinfo 请求头。 | crates/nio-mated/src/change.rs<br>crates/nio-mated/src/workspace.rs<br>src/lib/env-config.ts |
 | `NIO_CHANGE_API_METHOD` | 否 | `POST` | 统一转大写；GET/HEAD 不带 body，其余缺省 body 为 {}。 | crates/nio-mated/src/change.rs<br>crates/nio-mated/src/workspace.rs<br>src/lib/env-config.ts |
 | `NIO_CHANGE_API_BODY` | 是 | `{}` | 先 trim；空串回退 {}（每次请求发送请求体前转换）。 | crates/nio-mated/src/change.rs<br>crates/nio-mated/src/workspace.rs<br>src/lib/env-config.ts |
 | `NIO_CHANGE_API_MODE` | 否 | — | 缺省或 cursor 走 App 游标翻页；raw 关闭游标且不回填；params 走旧参数分页/回填。 | crates/nio-mated/src/change.rs<br>crates/nio-mated/src/quick_auth.rs<br>crates/nio-mated/src/workspace.rs<br>src/lib/env-config.ts |
-| `NIO_CHANGE_POLL_INTERVAL` | 否 | `86400` | 最小值 15；非空时作为换电拉取间隔；空/缺省回退 NIO_POLL_INTERVAL。 | crates/nio-fetch/src/poll.rs<br>crates/nio-mated/src/workspace.rs<br>src-tauri/src/main.rs<br>src/App.tsx<br>src/components/ReadingPanel.tsx<br>src/lib/env-config.ts |
+| `NIO_CHANGE_POLL_INTERVAL` | 否 | `86400` | 最小值 15；非空时作为换电拉取间隔；空/缺省回退 NIO_POLL_INTERVAL。 | crates/nio-fetch/src/poll.rs<br>crates/nio-mated/src/workspace.rs<br>src-tauri/src/main.rs<br>src/components/ReadingPanel.tsx<br>src/lib/env-config.ts |
 
 仅通过文件或环境变量设置：
 
@@ -119,7 +119,7 @@
 
 | 变量 | 敏感 | 默认 | 说明 | 读取位置 |
 | --- | --- | --- | --- | --- |
-| `NIO_POLL_INTERVAL` | 否 | `3600` | 最小值 15；兼容回退：仅在 NIO_CHANGE_POLL_INTERVAL 为空时作为换电间隔；缺省或非法时 getChangePollIntervalSec 回退 86400。 | crates/nio-fetch/src/poll.rs<br>crates/nio-mated/src/workspace.rs<br>src/App.tsx<br>src/lib/env-config.ts |
+| `NIO_POLL_INTERVAL` | 否 | `3600` | 最小值 15；兼容回退：仅在 NIO_CHANGE_POLL_INTERVAL 为空时作为换电间隔；缺省或非法时 getChangePollIntervalSec 回退 86400。 | crates/nio-fetch/src/poll.rs<br>crates/nio-mated/src/workspace.rs<br>src/lib/env-config.ts |
 | `NIO_TRAY_DISPLAY` | 否 | `soc,range` | 逗号分隔；合法项 soc, range, actual_range, vehicle_state, mileage, orders；未知项丢弃，全部无效回退默认。general（GET）与 tray（PUT /api/config/tray）共用此键。 | crates/nio-mated/src/workspace.rs<br>src-tauri/src/main.rs<br>src/components/SettingsPage.tsx<br>src/lib/env-config.ts |
 | `WEB_PORT` | 否 | `8088` | 非 NIO_ 前缀但属于 general 配置段的唯一键；应用进程不读取，仅 docker-compose 端口映射（${WEB_PORT:-8088}:80）与部署脚本使用。 | crates/nio-mated/src/workspace.rs<br>src/lib/env-config.ts |
 
