@@ -2,7 +2,9 @@
 //! same page (offline package 10629), each with its own gateway.
 
 use std::collections::BTreeMap;
+use std::path::PathBuf;
 use std::sync::atomic::{AtomicBool, Ordering};
+use std::sync::Arc;
 use std::time::Duration;
 
 use nio_auth::{SavedLogin, SessionMachine};
@@ -14,17 +16,49 @@ use serde_json::Value;
 use crate::fetch::NoRenewer;
 
 const MAX_PER_ROUND: usize = 60;
+/// Right after the list. The rest of a first import follows with the trips.
+const MAX_NEW: usize = 3;
 const MAX_REFUSED: usize = 3;
 const PAUSE: Duration = Duration::from_millis(if cfg!(test) { 1 } else { 500 });
 
-/// With a session of its own, so a refusal here does not keep the trips from being read. `true` when
-/// there are more to read right away.
+/// The list of orders has just been read, and only names the full price. What was paid for the newest
+/// swaps is read at once, not with the next round of the trips.
+pub(crate) async fn read_new_details(db_dir: PathBuf, login: SavedLogin, cancel: Arc<AtomicBool>) {
+    let read = tokio::task::spawn_blocking(move || {
+        let rt = tokio::runtime::Builder::new_current_thread()
+            .enable_all()
+            .build()
+            .ok()?;
+        rt.block_on(async {
+            let transport = nio_fetch::ReqwestTransport::new().ok()?;
+            let store = Store::open_data_dir(&db_dir).ok()?;
+            let now = crate::fetch::now_ms();
+            Some(read_some(&transport, &store, &login, &cancel, now, MAX_NEW).await)
+        })
+    });
+    let _ = read.await;
+}
+
+/// `true` when there are more to read right away.
 pub(crate) async fn read_swap_details(
     transport: &impl Transport,
     store: &Store,
     login: &SavedLogin,
     cancel: &AtomicBool,
     now: i64,
+) -> bool {
+    read_some(transport, store, login, cancel, now, MAX_PER_ROUND).await
+}
+
+/// The newest first, with a session of its own, so a refusal here does not keep the trips from being
+/// read.
+async fn read_some(
+    transport: &impl Transport,
+    store: &Store,
+    login: &SavedLogin,
+    cancel: &AtomicBool,
+    now: i64,
+    most: usize,
 ) -> bool {
     let profile = &login.profile;
     let mut machine = SessionMachine::new();
@@ -35,9 +69,9 @@ pub(crate) async fn read_swap_details(
         now_ms: now,
     };
     let orders = store.unread_swap_details(profile, now).unwrap_or_default();
-    let mut more = orders.len() > MAX_PER_ROUND;
+    let mut more = orders.len() > most;
     let (mut new_payments, mut in_a_row) = (false, 0);
-    for order in orders.iter().take(MAX_PER_ROUND) {
+    for order in orders.iter().take(most) {
         if cancel.load(Ordering::Relaxed) {
             break;
         }
@@ -242,6 +276,51 @@ mod tests {
         assert_eq!((free.cost, free.saved), (Some(0.0), Some(127.89)));
         assert_eq!(free.covered_by.as_deref(), Some("终身免费换电权益"));
         assert!(free.benefit && !partly.benefit);
+        std::fs::remove_dir_all(dir).unwrap();
+    }
+
+    #[tokio::test]
+    async fn a_fresh_swap_is_asked_for_again_until_its_payment_is_settled() {
+        let dir = std::env::temp_dir().join(format!("nio-fresh-swap-{}", nio_auth::random_uuid()));
+        let store = Store::open_data_dir(&dir).unwrap();
+        let now = 1_761_000_000_000;
+        // NIO does not show a payment for 10 yet. The others are older.
+        let order = |number: i64, ago_min: i64| {
+            json!({
+                "orderType": "pe_shaman_change", "orderNo": number.to_string(), "vehicleId": "a",
+                "priceCash": "57.68", "createTime": now / 1000 - ago_min * 60, "orderStatus": "100",
+            })
+        };
+        let orders = [
+            order(10, 20),
+            order(7, 9000),
+            order(2, 9100),
+            order(6, 9200),
+        ];
+        store.record_orders_to_db("p", &orders, now).unwrap();
+        let login: SavedLogin = serde_json::from_value(json!({
+            "token": "secret", "userId": "u", "deviceId": "d", "profile": "p", "cars": [],
+            "vehicleId": "a",
+        }))
+        .unwrap();
+        let nio = Nio {
+            asked: Default::default(),
+            down: AtomicBool::new(false),
+        };
+        let cancel = AtomicBool::new(false);
+        assert!(read_some(&nio, &store, &login, &cancel, now, MAX_NEW).await);
+        assert_eq!(*nio.asked.lock().unwrap(), ["10", "7", "2"]);
+        nio.asked.lock().unwrap().clear();
+        store.save_payment("p", "6", None, now).unwrap();
+        let (hour, minute) = (nio_core::DAY_MS / 24, 60_000);
+        let mut rounds = Vec::new();
+        for at in [minute, hour, hour + minute, 2 * hour, 3 * hour, 26 * hour] {
+            read_swap_details(&nio, &store, &login, &cancel, now + at).await;
+            let asked = std::mem::take(&mut *nio.asked.lock().unwrap());
+            rounds.push(asked.contains(&"10".to_string()));
+            assert!(at > 24 * hour || !asked.contains(&"6".to_string()));
+        }
+        assert_eq!(rounds, [false, true, false, true, false, true]);
         std::fs::remove_dir_all(dir).unwrap();
     }
 
