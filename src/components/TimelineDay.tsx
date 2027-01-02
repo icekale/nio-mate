@@ -192,8 +192,11 @@ function Card({ item, tag, open, onToggle, onPoint }: { item: TimelineItem; tag?
   </li>;
 }
 
-export function TimelineDay({ row, kind, today, tags, unlistedKm = 0, open, chosen, onToggle, onChoose }: {
-  row: DayRow; kind: TimelineFilter; today: string; tags: Map<string, string>;
+export function TimelineDay({ row, above, kind, today, tags, unlistedKm = 0, open, chosen, onToggle, onChoose }: {
+  row: DayRow;
+  /** 上面一行的日期；同一年的不再写年份 */
+  above?: string;
+  kind: TimelineFilter; today: string; tags: Map<string, string>;
   /** 这一天只有里程、没有单次行程时，开了多少公里 */
   unlistedKm?: number;
   /** 是否列出当天的记录 */
@@ -201,13 +204,14 @@ export function TimelineDay({ row, kind, today, tags, unlistedKm = 0, open, chos
 }) {
   const [pointed, setPointed] = useState<TimelineItem | null>(null);
   const [curve, setCurve] = useState(false);
+  const date = dayLabel(row.first, above ? Number(above.slice(0, 4)) : undefined);
   if (row.stay) {
     const { item, start, end } = row.stay;
     const days = Math.round((Date.parse(row.last) - Date.parse(row.first)) / 86_400_000) + 1;
     const loss = item.parked && parkedLoss(item.parked);
     const idle = item.parked?.moved ? t`期间有没记录到的行驶` : row.first === today && !lookingBack() ? t`今天还没有开车` : t`没有开车`;
     return <section id={`day-${row.first}`} className="tl-idle" aria-label={dayLabel(row.first)}>
-      <h2>{dayLabel(row.first)}{days > 1 && t` – ${dayLabel(row.last)}，${days} 天`}</h2>
+      <h2>{date}{days > 1 && t` – ${dayLabel(row.last, Number(row.first.slice(0, 4)))}，${days} 天`}</h2>
       <p>{t`${item.parked && item.subtitle ? t`停在${item.subtitle}，` : ""}${idle}。这次共停 ${fmtDurationFromMin(minutesBetween(start, end))}${loss ? t`，掉电 ${loss.toFixed(1)}%` : ""}${item.session ? t`，期间充过电（推算）` : ""}`}</p>
     </section>;
   }
@@ -233,7 +237,7 @@ export function TimelineDay({ row, kind, today, tags, unlistedKm = 0, open, chos
   return <section id={`day-${row.first}`} className={"tl-day" + (open ? " open" : "")} aria-label={dayLabel(row.first)}>
     <header>
       <button type="button" className="tl-title" aria-expanded={open} onClick={onToggle}>
-        <b>{dayLabel(row.first)}</b>
+        <b>{date}</b>
         <strong>{headline}{marks.map(mark => <em key={mark} className="tl-tag">{mark}</em>)}</strong>
         <span>{sums}</span><span className="timeline-chevron" aria-hidden="true" />
       </button>

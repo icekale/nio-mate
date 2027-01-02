@@ -333,6 +333,11 @@ The development server forwards `/api` and `/data` to `http://localhost:17861`. 
 
 ## Changelog
 
+### Unreleased
+
+- **The timeline remembers what you chose**: the period, the record type and "Only show a summary of each day" are still there when you come back from another page, and go back to the defaults once you close the page. Before, it always returned to the last 30 days with every record listed.
+- **Dates on the timeline are easier to read**: the year is only written where it changes, not on every day, and days without driving no longer have a larger date than the others.
+
 ### v2.17.1
 
 - **Memory no longer keeps growing with many records**: opening pages such as statistics and places again and again used to take more and more memory. With five years of made-up data on a NAS it is now about 80 MB instead of 150 MB. Trips, places and trends also read their data a little faster.
