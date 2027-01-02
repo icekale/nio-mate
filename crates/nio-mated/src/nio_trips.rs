@@ -70,7 +70,7 @@ pub(crate) enum Next {
 /// This many trips in a row that NIO does not open are no coincidence.
 const MAX_REFUSED: usize = 3;
 
-/// Swap order details and the few rent and workshop bills first, then swaps, months and lists of trips of every car, and at
+/// Swap order details and the few rent and workshop bills first, then lists of trips, swaps and months of every car, and at
 /// last the trips themselves; the newest first. A car that fails is left for the next time. `terrain`
 /// is where the squares of land are kept, `None` when they are not wanted. `slow` counts the questions
 /// that still have to be asked slowly, from one round to the next.
@@ -174,7 +174,8 @@ pub(crate) async fn read_trips(
     }
 }
 
-/// `false` when NIO does not show the trips of this car.
+/// `false` when NIO does not show the trips of this car. One month or trip that it does not show says
+/// nothing about the others: these are read all the same.
 async fn read_lists<T: Transport>(
     reader: &mut Reader<'_, T>,
     store: &Store,
@@ -183,36 +184,59 @@ async fn read_lists<T: Transport>(
     now: i64,
 ) -> Result<bool, Stop> {
     let later = |_| Stop::Later;
-    for start_at in store.unread_swaps(profile, car, now).map_err(later)? {
-        let reading = reader.swap(car, start_at).await?;
-        let saved = store.save_swap_reading(profile, car, start_at, reading, now);
-        saved.map_err(later)?;
+    if store.trips_refused(profile, car, now).unwrap_or(true) {
+        return Ok(false);
     }
-    // Each answer can show that there is more further back.
+    // Each answer can show that there is more further back, or that there is nothing more to ask.
+    loop {
+        let months = store.unlisted_trip_months(profile, car, now);
+        let months = months.map_err(later)?;
+        if months.is_empty() {
+            break;
+        }
+        for month in months {
+            match reader.month_trips(car, &month).await {
+                Ok(_) => {}
+                Err(Stop::Refused) => break,
+                Err(Stop::Later) => return Err(Stop::Later),
+            }
+        }
+    }
+    let hidden = store.trips_hidden(profile, car, now).map_err(later)?;
+    if !hidden {
+        for start_at in store.unread_swaps(profile, car, now).map_err(later)? {
+            // The trips that are opened later fill in what is missing here.
+            let reading = match reader.swap(car, start_at).await {
+                Err(Stop::Refused) => None,
+                found => found?,
+            };
+            let saved = store.save_swap_reading(profile, car, start_at, reading, now);
+            saved.map_err(later)?;
+        }
+    }
     loop {
         let months = store.unread_months(profile, car, now).map_err(later)?;
         if months.is_empty() {
             break;
         }
         for month in months {
-            let (days, counted) = reader.month_use(car, &month).await?;
+            let (days, counted) = match reader.month_use(car, &month).await {
+                Ok(found) => found,
+                Err(Stop::Refused) => {
+                    let saved = store.save_report_refused(profile, car, &month, now);
+                    saved.map_err(later)?;
+                    break;
+                }
+                Err(Stop::Later) => return Err(Stop::Later),
+            };
             let saved = store.save_month_use(profile, car, &month, days, counted, now);
             saved.map_err(later)?;
         }
     }
-    if store.trips_refused(profile, car, now).unwrap_or(true) {
-        return Ok(false);
+    if hidden {
+        return Err(Stop::Refused);
     }
-    loop {
-        let months = store.unlisted_trip_months(profile, car, now);
-        let months = months.map_err(later)?;
-        if months.is_empty() {
-            return Ok(true);
-        }
-        for month in months {
-            reader.month_trips(car, &month).await?;
-        }
-    }
+    Ok(true)
 }
 
 /// Gives back the trips whose answer only has to be kept, `None` when NIO is not to be asked now.
@@ -583,7 +607,8 @@ pub(crate) struct Reader<'a, T: Transport> {
     /// NIO could not be reached, or did not take the login.
     broke: bool,
     too_fast: bool,
-    trips: HashMap<(String, String), Vec<ListedTrip>>,
+    /// By car and month; `None` when NIO does not show that month.
+    trips: HashMap<(String, String), Option<Vec<ListedTrip>>>,
 }
 
 impl<T: Transport> Reader<'_, T> {
@@ -704,11 +729,17 @@ impl<T: Transport> Reader<'_, T> {
         match body["result_code"].as_str() {
             Some("success") => Ok(Some(body["data"].take())),
             _ if is_answer(&body) => Ok(None),
-            _ => Err(Stop::Refused),
+            code => {
+                if let Some(month) = month {
+                    let (what, code) = (path.rsplit('/').next().unwrap_or(""), code.unwrap_or(""));
+                    eprintln!("[nio-mated] {what} {month} 被拒绝: {code}");
+                }
+                Err(Stop::Refused)
+            }
         }
     }
 
-    /// Keeps the list as well.
+    /// Keeps the list as well, or that NIO does not show it.
     pub(crate) async fn month_trips(
         &mut self,
         car: &str,
@@ -716,10 +747,18 @@ impl<T: Transport> Reader<'_, T> {
     ) -> Result<Vec<ListedTrip>, Stop> {
         let key = (car.to_string(), month.to_string());
         if let Some(trips) = self.trips.get(&key) {
-            return Ok(trips.clone());
+            return trips.clone().ok_or(Stop::Refused);
         }
         let path = format!("{car}/journey_merge/month_journeys");
-        let data = self.get(&path, Some(month)).await?.unwrap_or_default();
+        let (store, now) = (self.store, self.now);
+        let data = self.get(&path, Some(month)).await;
+        if matches!(data, Err(Stop::Refused)) {
+            let saved = store.save_list_refused(&self.keeper(car), car, month, now);
+            saved.map_err(|_| Stop::Later)?;
+            self.trips.insert(key, None);
+            return Err(Stop::Refused);
+        }
+        let data = data?.unwrap_or_default();
         let trips: Vec<ListedTrip> = data["detail"]
             .as_array()
             .into_iter()
@@ -733,10 +772,9 @@ impl<T: Transport> Reader<'_, T> {
                 })
             })
             .collect();
-        let (store, now) = (self.store, self.now);
         let saved = store.save_trip_list(&self.keeper(car), car, month, &trips, now);
         saved.map_err(|_| Stop::Later)?;
-        self.trips.insert(key, trips.clone());
+        self.trips.insert(key, Some(trips.clone()));
         Ok(trips)
     }
 
@@ -920,13 +958,14 @@ mod tests {
             if request.method == "POST" || request.url.path().contains("/equity/") {
                 return no_bills();
             }
-            if request.url.path().contains("/borrowed/") {
-                self.0.lock().unwrap().push("borrowed".to_string());
-                return refused("no_permission");
-            }
             let query: HashMap<_, _> = request.url.query_pairs().into_owned().collect();
             let what = request.url.path().rsplit('/').next().unwrap().to_string();
             let month = query.get("month").map_or("", String::as_str);
+            if request.url.path().contains("/borrowed/") {
+                let question = format!("borrowed {what} {month}");
+                self.0.lock().unwrap().push(question);
+                return refused("no_permission");
+            }
             self.0.lock().unwrap().push(format!("{what} {month}"));
             let trip = |id: &str, from: i64, to: i64| json!({"journey_id": id, "start_time": SWAP_S + from * 60, "end_time": SWAP_S + to * 60});
             let data = match (what.as_str(), month) {
@@ -1073,7 +1112,14 @@ mod tests {
         assert_eq!(saved.months["2026-11"].counted, Some(counted));
         let asked = nio.0.lock().unwrap();
         // A car whose trips NIO does not show neither stops the others nor is asked again at once.
-        assert_eq!(asked.iter().filter(|what| *what == "borrowed").count(), 1);
+        // Three lists and three reports turned down are enough to know.
+        assert_eq!(
+            asked
+                .iter()
+                .filter(|what| what.starts_with("borrowed"))
+                .count(),
+            6
+        );
         let mut once = asked.clone();
         once.sort();
         once.dedup();
@@ -1822,5 +1868,129 @@ mod tests {
             );
         }
         std::fs::remove_dir_all(dir).unwrap();
+    }
+
+    /// A car driven since August, asked about on 2027-01-02. `refused` are questions that are always
+    /// turned down, by how they begin.
+    struct Picky {
+        refused: &'static [&'static str],
+        asked: std::sync::Mutex<Vec<String>>,
+    }
+
+    impl Transport for Picky {
+        async fn send(&self, request: HttpRequest) -> Result<HttpResponse, String> {
+            if request.method == "POST" || request.url.path().contains("/equity/") {
+                return no_bills();
+            }
+            let query: HashMap<_, _> = request.url.query_pairs().into_owned().collect();
+            let what = request.url.path().rsplit('/').next().unwrap();
+            let month = query.get("month").map_or("", String::as_str);
+            let question = format!("{what} {month}");
+            self.asked.lock().unwrap().push(question.clone());
+            if self.refused.iter().any(|begin| question.starts_with(begin)) {
+                return refused("permission_denied");
+            }
+            let trip = |id: String, from: i64| json!({"journey_id": id, "start_time": from, "end_time": from + 1200, "trip_odometer": 20.0});
+            let data = match what {
+                "month_journeys" => match MIDDLES.iter().find(|(name, _)| *name == month) {
+                    // Into the station, and on after the swap.
+                    Some((_, day)) => json!({"detail": [
+                        trip(format!("to-{month}"), SWAP_S + day * DAY_S - 1080),
+                        trip(format!("from-{month}"), SWAP_S + day * DAY_S + 600),
+                    ]}),
+                    None => json!({"detail": []}),
+                },
+                "month_detail" => json!({"daily": []}),
+                _ => json!({"trip_eng": 5.0, "trip_odometer": 20.0}),
+            };
+            Ok(HttpResponse {
+                status: 200,
+                body: json!({"result_code": "success", "data": data})
+                    .to_string()
+                    .into_bytes(),
+            })
+        }
+    }
+
+    /// The 15th of each month, in days from `SWAP_S`.
+    const MIDDLES: [(&str, i64); 5] = [
+        ("2026-08", -77),
+        ("2026-09", -46),
+        ("2026-10", -16),
+        ("2026-11", 15),
+        ("2026-12", 45),
+    ];
+
+    /// The months with a distance after some rounds on two days, with a swap in each of `swaps`.
+    async fn months_read(nio: &Picky, swaps: &[&str]) -> Vec<String> {
+        let dir = std::env::temp_dir().join(format!("nio-picky-{}", nio_auth::random_uuid()));
+        let store = Store::open_data_dir(&dir).unwrap();
+        let login: SavedLogin = serde_json::from_value(json!({
+            "token": "secret", "userId": "u", "deviceId": "d", "profile": "p", "cars": [],
+            "brand": "onvo",
+        }))
+        .unwrap();
+        let orders = MIDDLES.iter().filter(|(month, _)| swaps.contains(month));
+        let orders = orders.map(|(month, day)| json!({
+            "orderType": "pe_shaman_change", "orderNo": month, "vehicleId": "a", "priceCash": "80",
+            "createTime": SWAP_S + day * DAY_S, "orderStatus": "100", "orderStatusName": "已完成",
+            "resourceAddress": "城北体育中心",
+        }));
+        let orders: Vec<_> = orders.collect();
+        store.record_orders_to_db("p", &orders, 1).unwrap();
+        store.sync_swap_orders_from_db("p", "a", 1).unwrap();
+        let (slow, cancel) = (AtomicUsize::new(0), AtomicBool::new(false));
+        let cars = ["a".to_string()];
+        let start = (SWAP_S + 63 * DAY_S) * 1000;
+        for day in 0..2 {
+            for minute in 0..4 {
+                let now = start + day * (DAY_MS + MINUTE_MS * 10) + minute * MINUTE_MS;
+                let login = login.clone();
+                read_trips(nio, &store, login, &cars, None, &slow, &cancel, now).await;
+            }
+        }
+        let stats = store.vehicle_statistics("p", "a", start).unwrap();
+        std::fs::remove_dir_all(dir).unwrap();
+        let driven = stats
+            .months
+            .into_iter()
+            .filter(|row| row.drive_distance_km > 0.0);
+        driven.map(|row| row.month).collect()
+    }
+
+    #[tokio::test]
+    async fn one_refusal_does_not_hide_the_older_months() {
+        let all = MIDDLES.map(|(month, _)| month);
+        let mut found = Vec::new();
+        for (refused, swaps, wanted) in [
+            // Nothing is turned down.
+            (&[][..], &all[..], &all[..]),
+            // The monthly reports, which the pages of ONVO never ask for.
+            (&["month_detail"], &["2026-10", "2026-11", "2026-12"], &all),
+            (&["month_detail"], &[], &all),
+            // One trip next to a swap.
+            (&["to-2026-10"], &["2026-10", "2026-12"], &all),
+            // A month in the middle, with and without swaps.
+            (
+                &["month_journeys 2026-09"],
+                &[],
+                &["2026-08", "2026-10", "2026-11", "2026-12"],
+            ),
+            (
+                &["month_journeys 2026-09"],
+                &all,
+                &["2026-08", "2026-10", "2026-11", "2026-12"],
+            ),
+        ] {
+            let nio = Picky {
+                refused,
+                asked: Default::default(),
+            };
+            let months = months_read(&nio, swaps).await;
+            let asked = nio.asked.lock().unwrap().len();
+            found.push((months == wanted, asked, months));
+        }
+        let right = |(same, asked, _): &(bool, usize, Vec<String>)| *same && *asked < 60;
+        assert!(found.iter().all(right), "{found:#?}");
     }
 }

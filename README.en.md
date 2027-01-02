@@ -336,6 +336,7 @@ The development server forwards `/api` and `/data` to `http://localhost:17861`. 
 ### Unreleased
 
 - **Service orders no longer say that a specialist is being found**: the details of a workshop visit, a car wash at home and similar orders had a "Hint" line with this message, even after the service was finished or cancelled. NIO does not update it as the service goes on, so the line is gone. The "Status" column shows the progress.
+- **A month that cannot be read no longer hides the older ones**: when earlier records were imported and the report or the trips of one month were turned down, no older month was read, so "Distance driven" could stop a few months back. Now only what was turned down is skipped and tried again the next day, and the other months are imported as usual. There is nothing to do after the update; it starts within a day. This came from an ONVO owner whose car was delivered in August and who had no distance for August and September; it has not been confirmed with that account yet.
 
 ### v2.19.0
 

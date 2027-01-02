@@ -50,6 +50,8 @@ const NEAR_MS: i64 = 10 * 60 * 1000;
 
 /// Before a car stood still for so many months nobody had it yet, or NIO keeps nothing older.
 const QUIET_MONTHS: usize = 6;
+/// This many months that NIO does not show, and none that it does, mean that it shows nothing of the car.
+const HIDDEN_MONTHS: usize = 3;
 /// NIO handed over its first cars.
 const FIRST_MONTH: &str = "2018-06";
 
@@ -386,6 +388,19 @@ pub(crate) fn months_back(
     out
 }
 
+/// The months that NIO turned down within the last day: the others are still asked for. `None` when it
+/// turns down everything, going by when the others were `read`.
+pub(crate) fn refused_lately(
+    refused: &BTreeMap<String, i64>,
+    mut read: impl Iterator<Item = i64>,
+    now: i64,
+) -> Option<BTreeSet<String>> {
+    let lately = refused.iter().filter(|(_, at)| now - **at < DAY_MS);
+    let lately: BTreeSet<String> = lately.map(|(month, _)| month.clone()).collect();
+    // The month that still runs is read at least once a day.
+    (lately.len() < HIDDEN_MONTHS || read.any(|at| now - at < 2 * DAY_MS)).then_some(lately)
+}
+
 /// The times whose trips are compared with each other: lately, and around every update.
 fn compared_spans(updates: &[Installed], now: i64) -> Vec<(i64, i64)> {
     let mut spans = vec![(now - RECENT_MS, now)];
@@ -489,6 +504,25 @@ impl Store {
         Ok(())
     }
 
+    /// Whether NIO shows no trips of this car at all, as opposed to a month here and there.
+    pub fn trips_hidden(&self, profile: &str, vehicle_id: &str, now: i64) -> Result<bool> {
+        let saved = self.trip_months(profile, vehicle_id)?;
+        Ok(refused_lately(&saved.refused, saved.listed.into_values(), now).is_none())
+    }
+
+    /// The month is left alone for a day.
+    pub fn save_list_refused(
+        &self,
+        profile: &str,
+        vehicle_id: &str,
+        month: &str,
+        now: i64,
+    ) -> Result<()> {
+        let mut saved = self.trip_months(profile, vehicle_id)?;
+        saved.refused.insert(month.to_string(), now);
+        self.write_trip_months(profile, vehicle_id, &saved, now)
+    }
+
     /// Months to list, newest first: those that were never listed, or before they ended. There can
     /// be older ones once these are listed.
     pub fn unlisted_trip_months(
@@ -497,9 +531,14 @@ impl Store {
         vehicle_id: &str,
         now: i64,
     ) -> Result<Vec<String>> {
+        let TripMonths {
+            listed, refused, ..
+        } = self.trip_months(profile, vehicle_id)?;
+        let Some(refused) = refused_lately(&refused, listed.values().copied(), now) else {
+            return Ok(Vec::new());
+        };
         let spans = compared_spans(&self.installed_versions(profile, vehicle_id)?, now);
         let until = spans.iter().map(|(from, _)| month_of(*from)).min();
-        let listed = self.trip_months(profile, vehicle_id)?.listed;
         let driven = {
             let mut stmt = self.conn.prepare(&format!(
                 "SELECT DISTINCT {} FROM trip_energy WHERE profile = ?1 AND vehicle_id = ?2",
@@ -508,7 +547,10 @@ impl Store {
             let rows = stmt.query_map(params![profile, vehicle_id], |row| row.get(0))?;
             rows.collect::<rusqlite::Result<BTreeSet<String>>>()?
         };
-        let known = |month: &str| listed.contains_key(month).then(|| driven.contains(month));
+        let known = |month: &str| {
+            let asked = listed.contains_key(month) || refused.contains(month);
+            asked.then(|| driven.contains(month))
+        };
         let mut months = months_back(&month_of(now), &until.unwrap_or_default(), known);
         for (start_at, end_at) in self.unlisted_drives(profile, vehicle_id, now)? {
             let month = month_of(start_at);
@@ -526,6 +568,7 @@ impl Store {
             let settled = month_of(at - DAY_MS) > month;
             (!settled && now - at >= LIST_AGAIN_MS).then_some(month)
         }));
+        months.retain(|month| !refused.contains(month));
         months.sort();
         months.reverse();
         Ok(months)
@@ -599,6 +642,7 @@ impl Store {
         tx.commit()?;
         let mut saved = self.trip_months(profile, vehicle_id)?;
         saved.listed.insert(month.to_string(), now);
+        saved.refused.remove(month);
         self.write_trip_months(profile, vehicle_id, &saved, now)
     }
 
@@ -911,6 +955,8 @@ impl Store {
 struct TripMonths {
     /// When each month was listed.
     listed: BTreeMap<String, i64>,
+    /// When NIO did not show a month.
+    refused: BTreeMap<String, i64>,
     /// When the version of the first sample was installed.
     first_install: Option<i64>,
     /// When the land could not be read.
