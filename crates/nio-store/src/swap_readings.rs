@@ -7,7 +7,7 @@ use nio_core::{local_day_key, round2, DAY_MS, SHANGHAI_OFFSET_MS};
 use rusqlite::params;
 use serde::{Deserialize, Serialize};
 
-use crate::trip_energy::months_back;
+use crate::trip_energy::{months_back, refused_lately};
 use crate::{Result, Store};
 
 pub(crate) const DOCUMENT: &str = "swap_readings";
@@ -96,6 +96,8 @@ pub struct SwapReadings {
     pub months: BTreeMap<String, MonthUse>,
     /// When NIO last refused to show the trips of this car.
     pub refused_at: Option<i64>,
+    /// When NIO did not show the report of a month.
+    pub refused_months: BTreeMap<String, i64>,
 }
 
 impl SwapReadings {
@@ -218,9 +220,16 @@ impl Store {
         if saved.resting(now) {
             return Ok(Vec::new());
         }
+        let read = saved.months.values().map(|entry| entry.at);
+        let Some(refused) = refused_lately(&saved.refused_months, read, now) else {
+            return Ok(Vec::new());
+        };
         let month_of = |at: i64| local_day_key(at, SHANGHAI_OFFSET_MS)[..7].to_string();
         let first_swap = self.swap_starts(profile, vehicle_id)?.pop();
-        let known = |month: &str| Some(!saved.months.get(month)?.days.is_empty());
+        let known = |month: &str| match saved.months.get(month) {
+            Some(entry) => Some(!entry.days.is_empty()),
+            None => refused.contains(month).then_some(false),
+        };
         let mut out = months_back(&month_of(now), &month_of(first_swap.unwrap_or(now)), known);
         out.extend(saved.months.iter().filter_map(|(month, entry)| {
             // Read at least a day after its end, the last trips of the month are in.
@@ -233,6 +242,7 @@ impl Store {
             let whole = entry.days.is_empty() || entry.counted.is_some();
             (!(settled && whole) && now - entry.at >= LOOK_AGAIN_MS).then(|| month.clone())
         }));
+        out.retain(|month| !refused.contains(month));
         out.sort();
         out.reverse();
         Ok(out)
@@ -259,6 +269,20 @@ impl Store {
             MonthCounts::default()
         });
         entry.at = now;
+        saved.refused_months.remove(month);
+        self.write_readings(profile, vehicle_id, &saved, now)
+    }
+
+    /// The report of this month is left alone for a day.
+    pub fn save_report_refused(
+        &self,
+        profile: &str,
+        vehicle_id: &str,
+        month: &str,
+        now: i64,
+    ) -> Result<()> {
+        let mut saved = self.swap_readings(profile, vehicle_id)?;
+        saved.refused_months.insert(month.to_string(), now);
         self.write_readings(profile, vehicle_id, &saved, now)
     }
 
