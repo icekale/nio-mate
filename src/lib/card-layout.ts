@@ -1,6 +1,6 @@
-/** 车况卡片和订单卡片的顺序，和收起了哪几张。存在服务器上；浏览器里也留一份，服务器读不到时用 */
+/** 车况卡片和订单卡片的顺序，和收起了哪几张。存在服务器上 */
 import { t } from "../../apps/web/i18n.js";
-import { localFetch, sending, workspaceKey } from "./local-api";
+import { localFetch, sending } from "./local-api";
 
 export type CardSection = "vehicle" | "orders";
 export type CardDef = { id: string; label: string; description: string };
@@ -51,9 +51,9 @@ export const ORDER_CARDS = cards([
   ["upgrade_stats", t`灵活升级`, t`花费与完成次数`],
 ]);
 
-const SECTIONS: Record<CardSection, CardDef[]> = { vehicle: VEHICLE_CARDS, orders: ORDER_CARDS };
+export const CARDS: Record<CardSection, CardDef[]> = { vehicle: VEHICLE_CARDS, orders: ORDER_CARDS };
 
-export const cardLabel = (defs: CardDef[], id: string) => defs.find(card => card.id === id)?.label ?? id;
+export const cardLabel = (section: CardSection, id: string) => CARDS[section].find(card => card.id === id)?.label ?? id;
 
 /* ---------- 排列 ---------- */
 
@@ -83,55 +83,37 @@ export function toggleCardVisibility(layout: CardLayoutState, id: string): CardL
 
 /* ---------- 读和存 ---------- */
 
-/** 从服务器读到后发出，页面按它重新排 */
-export const CARD_LAYOUT_HYDRATE_EVENT = "nio-card-layout-hydrated";
-const BROWSER = "nio_card_layout_v1";
-/** 按车打开的页面不存在浏览器里：分不清是哪辆 */
-const inBrowser = () => !workspaceKey && !window.nioAccount;
+/** 从服务器读到，或者改了以后发出，页面按它重新排 */
+export const CARD_LAYOUT_EVENT = "nio-card-layout";
 
-let layouts: Saved | undefined;
+let layouts: Saved = {};
 /** 在这里改过几次。正在读的时候改了，读回来的就是旧的 */
 let changes = 0;
-
-function fromBrowser(): Saved {
-  try {
-    return (inBrowser() && JSON.parse(localStorage.getItem(BROWSER) ?? "{}")) || {};
-  } catch {
-    return {};
-  }
-}
 function keep(next: Saved) {
   layouts = next;
-  try {
-    if (inBrowser()) localStorage.setItem(BROWSER, JSON.stringify(next));
-  } catch { /* 存不下时，这次打开仍然有效 */ }
+  window.dispatchEvent(new Event(CARD_LAYOUT_EVENT));
 }
 
+/** 读不到时照现在的排 */
 export async function hydrateCardLayout(): Promise<void> {
   const before = changes;
-  try {
-    const response = await localFetch(`/api/card-layout?_=${Date.now()}`);
-    const saved = response.ok ? await response.json() as Saved | null : null;
-    // 服务器上还没有排过时，仍用浏览器里的
-    if (saved && before === changes && (saved.vehicle || saved.orders || !inBrowser())) keep(saved);
-  } catch { /* 读不到时用浏览器里的 */ }
-  layouts ??= fromBrowser();
-  window.dispatchEvent(new CustomEvent(CARD_LAYOUT_HYDRATE_EVENT));
+  const response = await localFetch(`/api/card-layout?_=${Date.now()}`).catch(() => null);
+  const saved = response?.ok ? await response.json().catch(() => null) as Saved | null : null;
+  if (saved && before === changes) keep(saved);
 }
 
-export const loadCardLayout = (section: CardSection, defs: CardDef[]): CardLayoutState => arranged(defs, (layouts ?? fromBrowser())[section]);
+export const loadCardLayout = (section: CardSection): CardLayoutState => arranged(CARDS[section], layouts[section]);
 
-/** 马上生效，再告诉服务器；服务器没有存上时浏览器里还有 */
-export function saveCardLayout(section: CardSection, layout: CardLayoutState, defs: CardDef[]): CardLayoutState {
-  const saved = arranged(defs, layout);
-  const next = { vehicle: loadCardLayout("vehicle", VEHICLE_CARDS), orders: loadCardLayout("orders", ORDER_CARDS), [section]: saved };
+/** 马上生效，再告诉服务器；服务器没有存上时只在这次打开有效 */
+export function saveCardLayout(section: CardSection, layout: CardLayoutState): CardLayoutState {
+  const saved = arranged(CARDS[section], layout);
+  const next = { vehicle: loadCardLayout("vehicle"), orders: loadCardLayout("orders"), [section]: saved };
   changes++;
   keep(next);
-  void localFetch("/api/card-layout", sending("PUT", next)).then(response => {
-    if (!response.ok) console.warn(t`[card-layout] 服务端保存失败`, response.status);
-  }, err => console.warn(t`[card-layout] 服务端不可用，已写入 localStorage`, err));
+  const failed = (why: unknown) => console.warn("[card-layout] not saved", why);
+  void localFetch("/api/card-layout", sending("PUT", next)).then(response => { if (!response.ok) failed(response.status); }, failed);
   return saved;
 }
 
 export const resetCardLayout = (section: CardSection): CardLayoutState =>
-  saveCardLayout(section, { order: SECTIONS[section].map(card => card.id), hidden: [] }, SECTIONS[section]);
+  saveCardLayout(section, { order: CARDS[section].map(card => card.id), hidden: [] });

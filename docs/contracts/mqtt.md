@@ -8,7 +8,7 @@
 
 相关依据（现有数据模型，仅用于字段派生，不是 MQTT 实现）：
 - `apps/session/account.ts#vehicleKey`（第 96-98 行）、`scripts/nio-session.ts#NioSession.connect`（profile 计算）；
-- `src/lib/vehicle.ts`（`VehicleResponse`、`VehicleSnapshot`、`snapshotFromResponse`、`coerceVehicleStatus`）、`scripts/fetch-vehicle.ts#persistVehicle`；
+- `crates/nio-fetch/src/vehicle.rs`（`VehicleSnapshot`、`snapshot_from_payload`）、`scripts/fetch-vehicle.ts#persistVehicle`；
 - `scripts/vehicle-log.ts`（`VehicleLogPosition`、`DriveRecord`、`SoftwareUpdateRecord`、`stateOfPosition`、`buildDrives`、`buildSoftwareUpdates`、`DEFAULT_USABLE_KWH`、`MIN_MOVE_METERS`、`EDGE_GAP_MS`）；
 - `scripts/energy-log.ts`（`EnergySessionRecord`、`GeofenceRecord`、`matchGeofence`、id 生成规则）；
 - `scripts/tray-panel.ts#buildTrayDashboard`、`scripts/fetch-vehicle.ts`、`scripts/vehicle-alerts.ts`。
@@ -70,7 +70,7 @@ ref(internalId) = sha256(car_id + ":" + internalId).slice(0, 24)
 ### 1.3 坐标与时间
 
 - 时间一律为 **epoch 毫秒（ms）**，字段以 `_at` 结尾（如 `sampled_at`、`start_at`、`end_at`、`published_at`、`updated_at`），与现有 JSON / SQLite 一致。
-- 坐标一律为 **WGS-84**，与 `VehicleSnapshot.lat/lng`（`snapshotFromResponse` 已通过 `mapCoordsFromGcj02` 从 GCJ-02 转换）、`positions` 表与 `geofences` 表一致；**不得发布原始 GCJ-02 坐标**（apps/web/modules/modules.js 明确标注地理围栏坐标为 WGS-84）。
+- 坐标一律为 **WGS-84**，与 `VehicleSnapshot.lat/lng`（`snapshot_from_payload` 已从 GCJ-02 转换）、`positions` 表与 `geofences` 表一致；**不得发布原始 GCJ-02 坐标**（apps/web/modules/modules.js 明确标注地理围栏坐标为 WGS-84）。
 - 经度 `longitude`、纬度 `latitude` 分字段，顺序与 `GeofenceRecord` 相同。
 
 ### 1.4 隐私与安全边界
@@ -182,7 +182,7 @@ ref(internalId) = sha256(car_id + ":" + internalId).slice(0, 24)
 | `model` | string \| null | 是 | 车型 `NioCar.model`。 |
 | `picture` | string \| null | 是 | 蔚来给这辆车的实车图的版本，图换了它才变；没有实车图时为 `null`。 |
 | `published_at` | int ms | 否 | 实际发布时刻。 |
-| `sampled_at` | int ms | 否 | `VehicleSnapshot.ts`（`src/lib/vehicle.ts#snapshotFromResponse`）：有效位置采样时间（`position_status.sample_time`）否则电量采样时间（`soc_status.sample_time`），秒转毫秒；均为空时取生成时刻。现有写入链路为 `scripts/fetch-vehicle.ts#persistVehicle`。 |
+| `sampled_at` | int ms | 否 | `VehicleSnapshot.ts`（`crates/nio-fetch/src/vehicle.rs#snapshot_from_payload`）：有效位置采样时间（`position_status.sample_time`）否则电量采样时间（`soc_status.sample_time`），秒转毫秒；均为空时取生成时刻。现有写入链路为 `scripts/fetch-vehicle.ts#persistVehicle`。 |
 | `fetch` | object | 否 | 最近一次拉取元数据，来自 dataDir/last-fetch.json。 |
 | `fetch.ok` | boolean \| null | 是 | 最近拉取是否成功；文件缺失或字段缺失为 `null`。 |
 | `fetch.at` | int ms \| null | 是 | 最近拉取时间。 |
@@ -220,7 +220,7 @@ ref(internalId) = sha256(car_id + ":" + internalId).slice(0, 24)
 | `tyre_bar` | object | 否 | 四个轮胎的胎压（bar），没有上报或还没测到（0）为 `null`：`front_left`、`front_right`、`rear_left`、`rear_right`，来自 `tyre_status.*_wheel_press_bar`。 |
 | `tyre_temp_c` | object | 否 | 四个轮胎的温度（°C），键同上；这个轮胎没有胎压时也为 `null`。 |
 | `modes` | object | 否 | 离车模式是否打开，每项 boolean，没有上报为 `null`：`guard`（守卫，`defender_mode >= 2`）、`camping`、`pet`、`power_hold`（离车不下电）。 |
-| `latitude` | number \| null | 是 | WGS-84 纬度，来自 `VehicleSnapshot.lat`（已由 `snapshotFromResponse` 做 GCJ-02 → WGS-84）；无效 GPS 为 `null`（`isValidGps`）。 |
+| `latitude` | number \| null | 是 | WGS-84 纬度，来自 `VehicleSnapshot.lat`（已由 `snapshot_from_payload` 做 GCJ-02 → WGS-84）；无效 GPS 为 `null`（`isValidGps`）。 |
 | `longitude` | number \| null | 是 | WGS-84 经度，同上（`VehicleSnapshot.lng`）。 |
 | `position_at` | int ms \| null | 是 | `position_status.sample_time` 归一为毫秒（`< 1e11` 视为秒乘 1000）；缺失或 0 为 `null`。 |
 | `software_version` | string \| null | 是 | 车上正在用的版本，与写入 `positions.software_version` 的一致。平时是 `fota_status.current_version`；`fota_status` 为 6（准备下载）、7（下载）、3（等待安装）或 4（安装）时，蔚来已把新版本写进 `current_version`，车上仍是 `last_version`，所以取后者。 |

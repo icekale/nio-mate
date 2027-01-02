@@ -98,7 +98,7 @@ Three cards, "Order overview", "Swap statistics" and "Most used swap stations", 
 | Manage several cards | Settings → Sync & settings → Appearance & cards |
 | Restore defaults | "Restore defaults" in the list of cards under "Appearance & cards" |
 
-The layout is stored in `card-layout.json` in the account folder. Manual mode uses the data folder, and pure web development also writes it to the `localStorage` of the browser as a backup.
+The layout is stored in `card-layout.json` in the account folder. Manual mode uses the data folder.
 
 ## Configuration
 

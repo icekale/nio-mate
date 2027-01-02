@@ -35,7 +35,7 @@ const Stock = part(() => import("./components/StockWatchLoginPanel").then(m => m
 const Cards = part(() => import("./components/DashboardCards").then(m => m.DashboardCards));
 const CompanionView = part(() => import("./components/CompanionPage").then(m => m.CompanionPage));
 const DispatchView = part(() => import("./components/DispatchPage").then(m => m.DispatchPage));
-const Actions = part(() => import("./components/VehicleHero").then(m => m.Actions));
+const Actions = part(() => import("./components/BoardActions").then(m => m.BoardActions));
 const Details = part(() => import("./components/DetailCards").then(m => m.DetailCards));
 const Tracks = part(() => import("./components/TracksMap").then(m => m.TracksMap));
 const Orders = part(() => import("./components/SwapHistory").then(m => m.SwapHistory));
@@ -219,7 +219,7 @@ export function Workspace({ section, navigate, revision, settingsPart = null, on
       setBusy(null);
     }
   };
-  const stockCheck = async (id?: string) => {
+  const stockCheck = useCallback(async (id?: string) => {
     setChecking(true);
     setFailed("");
     try {
@@ -227,7 +227,7 @@ export function Workspace({ section, navigate, revision, settingsPart = null, on
       if (stock) setData(prev => prev && { ...prev, stock });
       else setFailed(t`库存检查失败，请在福利的「库存提醒」中查看授权。`);
     } finally { setChecking(false); }
-  };
+  }, []);
   const keepStock = (stock: Awaited<ReturnType<typeof fetchStockWatch>>) => {
     if (stock) setData(prev => prev && { ...prev, stock });
     return !!stock;
@@ -256,10 +256,9 @@ export function Workspace({ section, navigate, revision, settingsPart = null, on
     {section === "details" && data && (status && data.vehicle ? <>
       {workspaceKey && data.meta?.ok === false && <p className="problem">{say`${data.meta.error}，当前显示上次采样。`}</p>}
       {look === "adjust" && <Actions busy={busy} onAction={action => {
-        if (action === "change" || action === "vehicle") void refresh(action);
-        else if (action === "token") navigate("account");
-        else if (action === "log") navigate("sync", "log");
-        else navigate("sync");
+        if (action === "change") void refresh(action);
+        else if (action === "account") navigate("account");
+        else navigate("sync", action === "log" ? "log" : undefined);
       }} />}
       {look === "new" && <>
         <Details navigate={navigate} tyres={status.tyre_status} allowed={page => pageAllowed(page, { level: readLevel() })} groups={detailGroups({
@@ -271,7 +270,7 @@ export function Workspace({ section, navigate, revision, settingsPart = null, on
         </div>
       </>}
       {(look !== "new" || showAll) && <Cards data={data.vehicle} address={address} checkin={data.points} journey={data.journey} daily={data.daily}
-        stockWatch={data.stock} stockWatchLoading={checking} onRefreshStockWatch={stockCheck} power={data.power} look={look} brand={brand} model={modelCode(data.car)} />}
+        stock={data.stock} checking={checking} onCheckStock={stockCheck} power={data.power} look={look} brand={brand} model={modelCode(data.car)} />}
     </> : <p className="empty-state">{data.meta?.error || t`还没有这辆车的采样，请刷新车况。`}</p>)}
     {section === "companion" && data && <CompanionView stamp={data} />}
     {section === "dispatch" && data && <DispatchView stamp={data} />}

@@ -45,8 +45,6 @@ export const saveStockWatchPollSec = (pollSec: number) => change("/poll-sec", { 
 /** 马上检查；不写 `id` 时检查全部 */
 export const triggerStockWatchCheck = (id?: string) =>
   ask<StockWatchState>(`/check${id ? `?id=${encodeURIComponent(id)}` : ""}`, { method: "POST" });
-/** 提醒已经显示，不用再提醒 */
-export const ackStockWatchAlert = async (id?: string): Promise<void> => { await ask("/ack-alert", sending("POST", id ? { id } : {})); };
 
 export const STOCK_WATCH_POLL_OPTIONS = [
   { sec: 60, label: t`1 分钟` },
@@ -61,16 +59,3 @@ export const formatStockWatchPollSec = (sec: number) => STOCK_WATCH_POLL_OPTIONS
 
 const TONES = { in_stock: "success", out_of_stock: "danger", error: "warning", unknown: "neutral", disabled: "neutral" } as const;
 export const stockStatusTone = (status: Status) => TONES[status] ?? "neutral";
-
-/** 用浏览器的通知提醒有货；没有显示出来时为 false */
-export async function notifyStockInStock({ name, goodsName, url }: StockWatchItem): Promise<boolean> {
-  if (!("Notification" in window)) return false;
-  const allowed = Notification.permission === "default" ? await Notification.requestPermission() : Notification.permission;
-  if (allowed !== "granted") return false;
-  const notice = new Notification(t`${name} 有货提醒`, { body: goodsName ? t`${goodsName} 现在有货了` : t`监控的商品现在有货了` });
-  notice.onclick = () => {
-    window.open(url, "_blank", "noopener,noreferrer");
-    window.focus();
-  };
-  return true;
-}

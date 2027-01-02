@@ -1,115 +1,57 @@
 import { t } from "../../apps/web/i18n.js";
-import type { ReactNode } from "react";
-import { IconEyeOff, IconGrip, IconJson } from "./icons";
+import { useEffect, type ReactNode } from "react";
+import { IconEyeOff, IconJson } from "./icons";
 
-export function DashCard({
-  icon,
-  title,
-  badge,
-  headerExtra,
-  children,
-  className = "",
-  dragHandleProps,
-  dragListeners,
-  onHide,
-  onShowRvs,
-}: {
-  icon?: ReactNode;
+function Tool({ label, className = "", icon, onClick }: { label: string; className?: string; icon: ReactNode; onClick: () => void }) {
+  return <button type="button" className={`card-tool-btn ${className}`.trim()} title={label} aria-label={label} onClick={onClick}>{icon}</button>;
+}
+
+/** 卡片右上角能做的事；`handle` 是拖动用的手柄 */
+export interface CardTools { handle?: ReactNode; onHide?: () => void; onShowRvs?: () => void }
+
+/** 车况和订单卡片的外框 */
+export function DashCard({ icon, title, badge, extra, tools: { handle, onHide, onShowRvs } = {}, children }: {
+  icon: ReactNode;
   title: string;
+  /** 右上角的状态 */
   badge?: ReactNode;
-  headerExtra?: ReactNode;
+  /** 写在状态前面的一句 */
+  extra?: ReactNode;
+  tools?: CardTools;
   children: ReactNode;
-  className?: string;
-  dragHandleProps?: Record<string, unknown> & { ref?: (element: HTMLButtonElement | null) => void };
-  dragListeners?: Record<string, unknown>;
-  onHide?: () => void;
-  onShowRvs?: () => void;
 }) {
-  const dragHandleRef = dragHandleProps?.ref;
-  const dragHandleRest = dragHandleProps
-    ? Object.fromEntries(Object.entries(dragHandleProps).filter(([key]) => key !== "ref"))
-    : undefined;
-
-  return (
-    <section className={`dash-card ${className}`.trim()}>
-      <header className="dash-card-head">
-        <div className="dash-card-title">
-          {icon && <span className="dash-card-icon">{icon}</span>}
-          <h2>{title}</h2>
+  return <section className="dash-card">
+    <header className="dash-card-head">
+      <div className="dash-card-title"><span className="dash-card-icon">{icon}</span><h2>{title}</h2></div>
+      <div className="dash-card-head-right">
+        <div className="card-tools">
+          {onShowRvs && <Tool label={t`查看 RVS 原始数据`} icon={<IconJson />} onClick={onShowRvs} />}
+          {onHide && <Tool label={t`隐藏此卡片`} className="needs-operate" icon={<IconEyeOff />} onClick={onHide} />}
+          {handle}
         </div>
-        <div className="dash-card-head-right">
-          <div className="card-tools">
-          {onShowRvs && (
-            <button
-              type="button"
-              className="card-tool-btn"
-              onClick={onShowRvs}
-              title={t`查看 RVS 原始数据`}
-              aria-label={t`查看 RVS 原始数据`}
-            >
-              <IconJson />
-            </button>
-          )}
-          {onHide && (
-            <button
-              type="button"
-              className="card-tool-btn needs-operate"
-              onClick={onHide}
-              title={t`隐藏此卡片`}
-              aria-label={t`隐藏此卡片`}
-            >
-              <IconEyeOff />
-            </button>
-          )}
-          {dragListeners && Object.keys(dragListeners).length > 0 && (
-            <button
-              type="button"
-              className="card-tool-btn card-drag-btn needs-operate"
-              title={t`拖拽排序`}
-              aria-label={t`拖拽排序`}
-              ref={dragHandleRef}
-              {...dragHandleRest}
-              {...dragListeners}
-            >
-              <IconGrip />
-            </button>
-          )}
-          </div>
-          {headerExtra}
-          {badge}
-        </div>
-      </header>
-      <div className="dash-card-body">{children}</div>
-    </section>
-  );
+        {extra}
+        {badge}
+      </div>
+    </header>
+    <div className="dash-card-body">{children}</div>
+  </section>;
 }
 
 export function RowItem({ label, value }: { label: string; value: ReactNode }) {
-  return (
-    <div className="row-item">
-      <span className="row-item-label">{label}</span>
-      <span className="row-item-value">{value}</span>
-    </div>
-  );
+  return <div className="row-item"><span className="row-item-label">{label}</span><span className="row-item-value">{value}</span></div>;
 }
 
-export function StatusPill({
-  children,
-  tone = "neutral",
-}: {
-  children: ReactNode;
-  tone?: "neutral" | "dark" | "success" | "warning" | "danger";
-}) {
+export type PillTone = "neutral" | "dark" | "success" | "warning" | "danger";
+export function StatusPill({ tone = "neutral", children }: { tone?: PillTone; children: ReactNode }) {
   return <span className={`status-pill status-pill-${tone}`}>{children}</span>;
 }
 
-export function AddressPill({ children, href }: { children: ReactNode; href?: string }) {
-  if (href) {
-    return (
-      <a className="address-pill" href={href} target="_blank" rel="noreferrer">
-        {children}
-      </a>
-    );
-  }
-  return <div className="address-pill">{children}</div>;
+/** 弹出的框打开着时，按 Esc 关掉 */
+export function useEscape(onClose: () => void, open = true) {
+  useEffect(() => {
+    if (!open) return;
+    const onKey = ({ key }: KeyboardEvent) => { if (key === "Escape") onClose(); };
+    window.addEventListener("keydown", onKey);
+    return () => window.removeEventListener("keydown", onKey);
+  }, [onClose, open]);
 }

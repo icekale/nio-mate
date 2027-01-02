@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import test from "node:test";
-import { entryHasDetail, formatLogDetailRows, formatRawJson, resolveEntryDetail, type FetchLogEntry } from "./fetch-log";
+import { formatLogDetailRows, formatRawJson, resolveEntryDetail, type FetchLogEntry } from "./fetch-log";
 
 const entry = (id: number, more: Partial<FetchLogEntry>): FetchLogEntry => ({ id: String(id), at: id, slot: "vehicle", level: "info", message: "", detail: null, ...more });
 const shown = (detail: Record<string, unknown>) => Object.fromEntries(formatLogDetailRows(detail).map(({ label, value }) => [label, value]));
@@ -34,9 +34,9 @@ test("「开始拉取」点开是后来的结果；没有内容的不能点", ()
   // 签到的结果没有详情，以前能点，点了却什么都没有
   const signing = entry(1, { slot: "checkin", message: "签到 · 开始拉取…" });
   const signed = entry(2, { slot: "checkin", level: "success", message: "已签到" });
-  assert.equal(entryHasDetail(signing, [signed, signing], 1, { checkin: false }), false);
+  assert.equal(resolveEntryDetail(signing, [signed, signing], 1, { checkin: false }), null);
   assert.equal(resolveEntryDetail(signing, [signing], 0, { checkin: true })?.result, "pending");
-  assert.equal(entryHasDetail(entry(1, { message: "开机" }), [], 0), false);
+  assert.equal(resolveEntryDetail(entry(1, { message: "开机" }), [], 0), null);
 });
 
 test("截断的响应写明原来多大", () => {

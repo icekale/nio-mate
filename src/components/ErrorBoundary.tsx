@@ -1,34 +1,16 @@
 import { t } from "../../apps/web/i18n.js";
-import { Component, type ErrorInfo, type ReactNode } from "react";
+import { Component, type ReactNode } from "react";
 
-interface Props {
-  children: ReactNode;
-}
-
-interface State {
-  error: Error | null;
-}
-
-export class ErrorBoundary extends Component<Props, State> {
-  state: State = { error: null };
-
-  static getDerivedStateFromError(error: Error): State {
-    return { error };
-  }
-
-  componentDidCatch(error: Error, info: ErrorInfo): void {
-    console.error("[ui] render error", error, info.componentStack);
-  }
-
+/** 画页面时出错，写明原因并可以重试，不留下一片空白 */
+export class ErrorBoundary extends Component<{ children: ReactNode }, { problem?: Error }> {
+  state: { problem?: Error } = {};
+  static getDerivedStateFromError = (problem: Error) => ({ problem });
   render() {
-    if (this.state.error) {
-      return (
-        <div className="app loading">
-          <p>{t`界面渲染出错：${this.state.error.message}`}</p>
-          <button type="button" className="btn primary" onClick={() => this.setState({ error: null })}>{t`重试`}</button>
-        </div>
-      );
-    }
-    return this.props.children;
+    const { problem } = this.state;
+    if (!problem) return this.props.children;
+    return <div className="app loading">
+      <p>{t`界面渲染出错：${problem.message}`}</p>
+      <button type="button" className="btn primary" onClick={() => this.setState({ problem: undefined })}>{t`重试`}</button>
+    </div>;
   }
 }

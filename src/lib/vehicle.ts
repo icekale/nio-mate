@@ -2,21 +2,14 @@ import { t } from "../../apps/web/i18n.js";
 import { chargeStateLabel, isValidGps, mapsUrl, vehicleStateLabel } from "../../apps/web/car-status.js";
 import type { Brand } from "../../apps/web/nav.js";
 import { dateWriter, localDayKey, toMillis } from "./date-utils";
-import { mapCoordsFromGcj02 } from "./gcj02";
 import { isRecord, normalizeRvsVehiclePayload, type Block } from "./rvs-normalize";
 
 export { chargeStateLabel, isValidGps, mapsUrl, vehicleStateLabel };
 
-/** 一次采样。坐标是 WGS-84，温度是 °C，里程和续航是 km */
-export interface VehicleSnapshot extends Record<"ts" | "soc" | "range" | "actualRange" | "mileage" | "lat" | "lng" | "insideTemp" | "outsideTemp", number> {
-  /** 1 是行驶中；很早的记录没有 */
-  vehicleState?: number;
-}
-
 type Readings = Record<string, number>;
 type Sampled<Name extends string, More = object> = Record<Name | "sample_time", number> & More;
 
-/** 每辆车都有的几组读数，缺的由 `coerceVehicleStatus` 补上；其余的看车型，可能没有 */
+/** 每辆车都有的几组读数，缺的由 `withMissing` 补上；其余的看车型，可能没有 */
 export interface VehicleStatus extends
   Partial<Record<"tyre_status" | "light_status" | "key_status" | "trip_share_status", Readings>>,
   Partial<Record<"nearby_car_ctrl" | "power_swap_order", Record<string, boolean>>>,
@@ -92,55 +85,8 @@ export function extractVehicleStatus(payload: unknown): VehicleStatus | null {
   return isRecord(status) && isRecord(status.soc_status) ? withMissing(status) : null;
 }
 
-export const isUsableVehicleResponse = (payload: unknown): payload is VehicleResponse => extractVehicleStatus(payload) !== null;
-
 export const normalizeVehicleResponse = (payload: VehicleResponse) =>
   normalizeRvsVehiclePayload(payload as unknown as Block) as unknown as VehicleResponse;
-
-export function snapshotFromResponse(payload: VehicleResponse): VehicleSnapshot {
-  const status = extractVehicleStatus(payload);
-  if (!status) throw new Error(t`车辆数据缺少 soc_status，无法显示电量`);
-  const { soc_status: battery, position_status: position, exterior_status: exterior, hvac_status: climate } = status;
-  const place = mapCoordsFromGcj02(position.latitude, position.longitude);
-  // 有定位时用定位的时间，路线才对得上
-  const sampled = isValidGps(place.lat, place.lng) && position.sample_time || battery.sample_time || Date.now();
-  return {
-    ts: toMillis(sampled),
-    ...place,
-    soc: battery.soc,
-    range: battery.remaining_range,
-    actualRange: battery.remaining_actual_range,
-    mileage: exterior.mileage,
-    vehicleState: exterior.vehicle_state,
-    insideTemp: climate.temperature,
-    outsideTemp: climate.outside_temperature,
-  };
-}
-
-/* ---------- 最近的采样 ---------- */
-
-const HISTORY_POINTS = 2000;
-
-/** history.json 里能用的采样；内容不对时为 null */
-export function parseSnapshotHistory(raw: unknown): VehicleSnapshot[] | null {
-  if (!Array.isArray(raw)) return null;
-  const usable = (raw as Partial<VehicleSnapshot>[]).filter((point): point is VehicleSnapshot =>
-    isRecord(point) && [point.ts, point.lat, point.lng].every(Number.isFinite)
-    && (isValidGps(point.lat!, point.lng!) || Number.isFinite(point.soc)));
-  return usable.length || !raw.length ? usable : null;
-}
-
-/** 同一时刻、相距不到约 10 米的算同一次采样 */
-const sameSample = (a: VehicleSnapshot, b: VehicleSnapshot) => a.ts === b.ts
-  && Math.round(a.lat * 1e4) === Math.round(b.lat * 1e4) && Math.round(a.lng * 1e4) === Math.round(b.lng * 1e4);
-
-/** 把这次采样加进以前的里。服务器没有 history.json（`server` 为 null）时记在浏览器里 */
-export function resolveVehicleHistory(server: VehicleSnapshot[] | null, local: VehicleSnapshot[], current: VehicleSnapshot) {
-  const before = server?.length ? server : local;
-  const history = before.some(point => sameSample(point, current)) ? before
-    : [...before, current].sort((a, b) => a.ts - b.ts);
-  return { history: history.slice(-HISTORY_POINTS), persistLocal: server === null };
-}
 
 /* ---------- 怎么写 ---------- */
 
@@ -187,7 +133,5 @@ export function batteryPackLabel(fullRangeKm: number, brand: Brand = "nio", mode
   const packs = PACKS[brand];
   return (packs.find(([below]) => range < below) ?? packs[packs.length - 1])[1];
 }
-
-export const modeActive = (value: number) => value >= 1;
 
 export const heatLevelLabel = (level: number) => level <= 0 ? t`关闭‖开关` : level === 1 ? t`低` : level === 2 ? t`中` : t`高`;

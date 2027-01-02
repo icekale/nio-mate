@@ -305,7 +305,7 @@ npm ci
 npm run dev
 ```
 
-The development server forwards `/api` and `/data` to `http://localhost:17861`. Set `NIO_DEV_BACKEND` if the back end is at another address. Forwarding does not work if the dashboard has an access password. The design variables of the sign-in page and the web version are in `apps/web/tokens.css`.
+The development server forwards `/api` and `/data` to `http://localhost:17861`. Set `NIO_DEV_BACKEND` if the back end is at another address. Forwarding does not work if the dashboard has an access password. Choose a page at the top; it is the same page as in the web version and the Mac app. The trip log, charging and swaps, software updates, and cars and batteries are not in `src/`, so look at them in the dashboard. The design variables of the sign-in page and the web version are in `apps/web/tokens.css`.
 
 ### Project structure
 

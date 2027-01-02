@@ -142,8 +142,8 @@ export function findOrders(orders: ServiceOrder[], year: number, text: string): 
 /** 灵活升级按日租还是按月租，只能从价钱看：日租最多 399 元 */
 const DAY_RENT_MAX = 399;
 
-export function analyzeServiceOrders({ resultData }: ChangeResponse) {
-  const orders = [...resultData.data].sort((a, b) => b.createTime - a.createTime);
+export function analyzeServiceOrders(all: ServiceOrder[]) {
+  const orders = [...all].sort((a, b) => b.createTime - a.createTime);
   const types = new Map<string, { type: string; label: string; count: number }>();
   for (const order of orders) {
     const known = types.get(order.orderType);

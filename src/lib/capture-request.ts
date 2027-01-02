@@ -76,3 +76,14 @@ export function captureSummary({ url, method, token, headerToken, cookie, userAg
     body && (body === "{}" ? t`正文 {}` : t`已读取正文`),
   ].filter(part => part).join(" · ");
 }
+
+/** 只有填了的才有 */
+export interface StockLogin { cookie?: string; token?: string }
+
+/** 从库存页面的请求里取出登录信息；贴的不是这种请求，或者里面没有登录信息时报错 */
+export function stockLogin(text: string): StockLogin & { summary: string } {
+  const capture = parseCapture(text), { cookie, headerToken: token } = capture;
+  if (!["stock", "unknown"].includes(captureKind(capture.url))) throw new Error(t`这不是库存请求，请贴 goodsDetail 的请求`);
+  if (!cookie && !token) throw new Error(t`没有找到 Cookie 或 token，请连同请求头一起粘贴`);
+  return { ...(cookie && { cookie }), ...(token && { token }), summary: captureSummary(capture) };
+}

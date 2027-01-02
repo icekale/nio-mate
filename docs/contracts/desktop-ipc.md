@@ -18,8 +18,8 @@
 2. **同步可用**：`src/main.tsx` 第 7-8 行在 React 模块求值前同步读取 `window.nioAccount`：
    - `const App = window.nioAccount ? lazy(() => import("./Desktop")) : lazy(() => import("./App"));`
    - `if (window.nioAccount) document.documentElement.classList.add("desktop");`
-   该判断缺失或异步注入时，应用会错误加载浏览器版 `App`，或 `Desktop.tsx` 第 11 行 `window.nioAccount!` 直接崩溃。
-3. 其他同步读取点同样要求桥在首帧脚本之前就绪：`src/Desktop.tsx` 第 11 行、`src/TrayPanel.tsx` 第 12 行 `window.nioTray!`、`src/lib/storage.ts`、`src/lib/card-layout.ts`、`src/App.tsx`。
+   该判断缺失或异步注入时，应用会错误加载开发用的 `App`，或 `Desktop.tsx` 第 11 行 `window.nioAccount!` 直接崩溃。
+3. 其他同步读取点同样要求桥在首帧脚本之前就绪：`src/Desktop.tsx` 第 11 行、`src/TrayPanel.tsx` 第 12 行 `window.nioTray!`。
 4. **Tauri 方案**：由 initialization script 在页面脚本执行前同步注入 shim；主窗口顶层 frame 注入 `window.nioAccount`，托盘页面注入 `window.nioTray`；不得注入登录 WebView 或第三方 frame。shim 内部用 Tauri `invoke` / `listen` 转发，但对外方法与回调签名必须与 Electron 完全一致。
 5. **任何 `src/` 或 `apps/web/` 的改动都属于例外**：必须单独批准、记录原因并附回归测试；验收时 `git diff <冻结基线> -- src/ apps/web/` 应为空（或仅含已批准 allowlist）。
 6. 错误文本约定见 §2.4 与 §3.4。主进程只应抛出面向用户的中文消息，不得把 token、cookie、密码、原始 Vehicle ID、profile 等带入任何错误字符串。UI 清洗在渲染层完成，主进程不依赖 Electron 的包装前缀。
