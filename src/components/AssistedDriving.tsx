@@ -1,5 +1,6 @@
 import { locale, t } from "../../apps/web/i18n.js";
 import { say } from "../lib/say";
+import type { ReactNode } from "react";
 import { assistedSteps, assistedSummary, type AssistedDriving as Assisted } from "../lib/assisted";
 import type { Period, Span, VehicleStatistics } from "../lib/statistics";
 import { slashDay } from "../lib/achievements";
@@ -9,8 +10,8 @@ const number = (value: number, digits = 0) => value.toLocaleString(locale, { max
 const km = (value: number) => `${number(value)} km`;
 
 /** 统计总览里的辅助驾驶。`keys` 是图上每一格的年份、月份，或若干天的起止日期 */
-export function AssistedDriving({ cars, period, keys, labels, ticks, today, onPick }: {
-  cars: VehicleStatistics[]; period: Period; keys: Array<string | Span>; labels: string[]; ticks: string[]; today: string; onPick?: (index: number) => void;
+export function AssistedDriving({ cars, period, keys, labels, ticks, today, onPick, back }: {
+  cars: VehicleStatistics[]; period: Period; keys: Array<string | Span>; labels: string[]; ticks: string[]; today: string; onPick?: (index: number) => void; back?: ReactNode;
 }) {
   const found = assistedSummary(cars, period, keys, today);
   if (!found) return null;
@@ -22,7 +23,7 @@ export function AssistedDriving({ cars, period, keys, labels, ticks, today, onPi
     { name: t`其他`, tone: "drive" as const, values: rows.map(row => Math.max(0, row.km - row.highwayKm - row.cityKm - row.unsplitKm)) },
   ].filter(item => item.values.some(value => value > 0)) : [{ name: t`里程`, tone: "charge", values: rows.map(row => row.km) }];
   const share = found.share === null ? "" : t`占总里程 ${number(found.share * 100, 1)}%`;
-  return <ColumnChart title={t`辅助驾驶（km）`} labels={labels} ticks={ticks} format={km} onPick={onPick} series={found.km > 0 && series.length ? series : [{ name: t`里程`, tone: "charge", values: labels.map(() => 0) }]}>
+  return <ColumnChart title={t`辅助驾驶（km）`} labels={labels} ticks={ticks} format={km} onPick={onPick} back={back} series={found.km > 0 && series.length ? series : [{ name: t`里程`, tone: "charge", values: labels.map(() => 0) }]}>
     <dl className="stat-tiles plain pairs">
       <div><dt>{t`里程`}</dt><dd>{km(found.km)}</dd>{share && <dd className="stat-note">{share}</dd>}</div>
       <div><dt>{t`时长`}</dt><dd>{t`${number(found.hours, 1)} 小时`}</dd><dd className="stat-note">{t`${number(found.days)} 天用过`}</dd></div>

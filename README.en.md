@@ -344,6 +344,7 @@ The development server forwards `/api` and `/data` to `http://localhost:17861`. 
 - **A month that cannot be read no longer hides the older ones**: when earlier records were imported and the report or the trips of one month were turned down, no older month was read, so "Distance driven" could stop a few months back. Now only what was turned down is skipped and tried again the next day, and the other months are imported as usual. There is nothing to do after the update; it starts within a day. This came from an ONVO owner whose car was delivered in August and who had no distance for August and September; it has not been confirmed with that account yet.
 - **Mac app: the desktop widget comes in small and medium**: right-click the widget to choose. Medium puts the figures on the left and the car on the right, like the medium system widget. Small is still the default, and your choice is remembered. Several cars at once always take the medium size.
 - **Mac app: the right-click menu of the menu bar icon is fully translated**: on a Mac set to Chinese, "Show Panel", "Hide Panel" and "Quit" were still in English, and two other menu items showed a stray note.
+- **Go back right from a chart**: after you click a bar to open a year or a month, on the statistics overview or under "Timeline", the chart itself has a "Back" button, so you no longer have to scroll to the top of the page.
 
 ### v2.19.0
 
