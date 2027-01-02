@@ -20,7 +20,7 @@
 </p>
 
 <p align="center">
-  <img alt="Version" src="https://img.shields.io/badge/version-2.17.0-16a34a">
+  <img alt="Version" src="https://img.shields.io/badge/version-2.17.1-16a34a">
   <img alt="macOS" src="https://img.shields.io/badge/macOS-14%2B-111827">
   <img alt="Docker" src="https://img.shields.io/badge/Docker-amd64%20%7C%20arm64-2496ED">
   <img alt="License" src="https://img.shields.io/badge/license-AGPL--3.0-blue">
@@ -329,6 +329,14 @@ npm run dev
 - 应用标志和登录页插画由本项目自行绘制。
 
 ## 更新日志
+
+### v2.17.1
+
+- **记录多了也不再越开越占内存**：反复打开统计、足迹等页面，占用的内存以前会一直涨。用五年的虚构数据在 NAS 上测，从约 150 MB 减到 80 MB。「行程记录」「地点与足迹」「历史趋势」等页面读取数据也快了一些。
+- **安装包更小**：去掉了用不到的部分，功能和界面不变。安卓安装包从 5.6 MB 减到 5.2 MB，Mac 安装包和 Docker 镜像也小了一点。
+- **连不上网时写明是哪个服务**：以前显示英文的 `error sending request`，现在用中文写出连不上哪个网址、是没有回应还是中断。原因写进运行日志。恢复后读到新车况，红字会自己消失，不用再手动刷新。
+- **断网和手动签到失败不占当天的自动签到次数**：以前凌晨断网时手动点了几次，或早上断网半个多小时，当天就不再自动签到。现在连不上时每 30 分钟再试，直到当天结束。
+- **日签卡写清楚做了什么**：蔚来在签到后自己发日签卡，不点「收下日签卡」也不会少，NIO Mate 只补领没送达的。它还会把当天的卡标记为看过，结果写进运行日志。标记后蔚来 APP 是否不再弹出，还没有确认过。
 
 ### v2.17.0
 

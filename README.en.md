@@ -20,7 +20,7 @@
 </p>
 
 <p align="center">
-  <img alt="Version" src="https://img.shields.io/badge/version-2.17.0-16a34a">
+  <img alt="Version" src="https://img.shields.io/badge/version-2.17.1-16a34a">
   <img alt="macOS" src="https://img.shields.io/badge/macOS-14%2B-111827">
   <img alt="Docker" src="https://img.shields.io/badge/Docker-amd64%20%7C%20arm64-2496ED">
   <img alt="License" src="https://img.shields.io/badge/license-AGPL--3.0-blue">
@@ -332,6 +332,14 @@ The development server forwards `/api` and `/data` to `http://localhost:17861`. 
 - The app logo and the illustrations on the sign-in page were drawn by this project.
 
 ## Changelog
+
+### v2.17.1
+
+- **Memory no longer keeps growing with many records**: opening pages such as statistics and places again and again used to take more and more memory. With five years of made-up data on a NAS it is now about 80 MB instead of 150 MB. Trips, places and trends also read their data a little faster.
+- **Smaller downloads**: parts that were never used are gone. Features and pages are the same. The Android package is 5.2 MB instead of 5.6 MB, and the Mac packages and the Docker image are slightly smaller too.
+- **Network problems say which service can't be reached**: instead of `error sending request`, the message names the address and says whether it can't be reached, doesn't answer or dropped the connection. The cause is in the log. The red message goes away by itself once new car status is read.
+- **Being offline or a failed manual check-in no longer uses up the day's automatic check-ins**: pressing the button a few times while offline at night, or being offline for more than half an hour in the morning, used to stop automatic check-in for that day. Now it tries again every 30 minutes until the day ends.
+- **Clearer about the daily card**: NIO sends the card itself after a check-in, and you keep it even if you don't tap to accept it. NIO Mate only collects cards that did not arrive. It also marks the day's card as seen and writes the result to the log. Whether the NIO app then stops showing it has not been confirmed.
 
 ### v2.17.0
 
