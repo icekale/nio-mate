@@ -474,7 +474,7 @@ export interface TrayBridge {
 车况告警规则（scripts/vehicle-alerts.ts，默认阈值与文案）：
 - 默认配置 `DEFAULT_VEHICLE_ALERT_CONFIG = { lowSoc: 20, tyreMinBar: 2.2, tyreMaxBar: 3.4, tyreMaxTemp: 75, cooldownMs: 6 * 60 * 60 * 1000 }`；环境变量 `NIO_ALERT_LOW_SOC`（`0` 关闭低电量提醒；负数或非数值回退 20）、`NIO_ALERT_COOLDOWN_MIN`（有限分钟且 `> 0` 才覆盖默认 360 分钟）。
 - 低电量（key `low_battery`）：`soc <= lowSoc` 且 `charge_state !== 1`；title `车辆电量偏低`，body `当前电量 ${fmtSoc(soc)}%`，有续航时追加 `，实际续航 ${actualRange} km`；冷却 `cooldownMs`。
-- 未锁车（key `unlocked`）：`vehicle_lock_status === 0`、`vehicle_state` 为 2（驻车）或 3（充电中），且 `DOOR_AJAR_KEYS` 七项（含 `second_charge_port_ajar_status`）全部为 1（关闭；缺省不算开启）；title `车辆未上锁`，body `车辆已驻车但尚未上锁，请确认后锁车`；冷却 `cooldownMs`。
+- 未锁车（key `unlocked`）：`vehicle_lock_status === 0`、`vehicle_state` 为 2（驻车）或 3（充电中），且 `DOOR_AJAR_KEYS` 七项（含 `second_charge_port_ajar_status`）全部为 1（关闭；缺省不算开启），连续满 5 分钟才提醒；title `车辆未上锁`，body `车辆已驻车但尚未上锁，请确认后锁车`；冷却 `cooldownMs`。
 - 充电完成（key `charge_complete`）：`charge_state === 2`；title `充电完成`，body 有电量时 `电量已充至 ${fmtSoc(soc)}%`，否则 `车辆充电已完成`；`cooldownMs: null`（只在进入该状态时提醒一次）。
 - 胎压/胎温（key `tyre`）：四轮 `*_wheel_press_bar` 超出 `[tyreMinBar, tyreMaxBar]` 或 `*_wheel_temp > tyreMaxTemp`，仅统计 `press > 0` 的胎压；title `胎压异常`，body 列出异常项并附当前配置的正常范围（默认 `2.2–3.4 bar`，胎温 `≤ 75°C`）；冷却 `cooldownMs`。
 - 状态持久化于 dataDir/vehicle-alerts.json；`dispatchVehicleAlerts` 在每次成功车况拉取后评估，提醒同时写 `appendFetchLog("vehicle", "info", "提醒 · ...")`，并调用 `notifyInBackground(alert.title, alert.body, "vehicle")`。

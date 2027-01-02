@@ -271,12 +271,16 @@ pub fn collect_vehicle_alerts(status: &Value, config: &AlertConfig) -> Vec<Vehic
 }
 
 const MAX_GUARD_PARTS: i64 = 200;
+/// Just parked is not forgotten: the car has to stay unlocked for this long.
+const UNLOCKED_WAIT_MS: i64 = 5 * 60 * 1000;
 
 #[derive(Debug, Default)]
 struct AlertState {
     active: BTreeMap<String, bool>,
     notified_at: BTreeMap<String, i64>,
     parts: BTreeMap<String, Vec<String>>,
+    /// When something was first read that is told only once it has lasted for a while.
+    since: BTreeMap<String, i64>,
 }
 
 impl AlertState {
@@ -284,6 +288,9 @@ impl AlertState {
         let mut value = json!({ "active": self.active, "notifiedAt": self.notified_at });
         if !self.parts.is_empty() {
             value["parts"] = json!(self.parts);
+        }
+        if !self.since.is_empty() {
+            value["since"] = json!(self.since);
         }
         value
     }
@@ -312,6 +319,7 @@ fn read_state(file: &Path) -> AlertState {
         }
     }
     state.parts = serde_json::from_value(raw["parts"].clone()).unwrap_or_default();
+    state.since = serde_json::from_value(raw["since"].clone()).unwrap_or_default();
     state
 }
 
@@ -376,10 +384,24 @@ pub fn evaluate_and_dispatch(
         });
     }
     candidates.retain(|alert| options.rules.wants(alert.key));
+    let mut next = AlertState::default();
+    // By the time of reading: a sleeping car keeps sending the same old sample.
+    candidates.retain(|alert| {
+        let key = alert.key;
+        if key != "unlocked" || prev.active.get(key) == Some(&true) {
+            return true;
+        }
+        let since = prev.since.get(key).copied().filter(|at| *at <= now);
+        let since = since.unwrap_or(now);
+        let lasted = now - since >= UNLOCKED_WAIT_MS;
+        if !lasted {
+            next.since.insert(key.to_string(), since);
+        }
+        lasted
+    });
     let active_keys: std::collections::BTreeSet<&str> =
         candidates.iter().map(|alert| alert.key).collect();
 
-    let mut next = AlertState::default();
     // Warnings that could not be read this time are not gone.
     if payload.pointer("/data/alarm").is_none() {
         let key = "warning";
@@ -424,6 +446,7 @@ pub fn evaluate_and_dispatch(
     if next.active != prev.active
         || next.notified_at != prev.notified_at
         || next.parts != prev.parts
+        || next.since != prev.since
     {
         if let Ok(bytes) = serde_json::to_vec(&next.to_json()) {
             if let Err(err) = nio_auth::write_private_atomic(&file, &bytes) {
@@ -793,8 +816,8 @@ mod tests {
             .map(|id| json!({"id": id, "title": "t", "body": "", "tag": "x", "at": id}))
             .collect();
         std::fs::write(&queue, serde_json::to_vec(&many).unwrap()).unwrap();
-        let unlocked = payload_with(80.0, 0.0, 2.0, 0.0);
-        evaluate_and_dispatch(&dir, &unlocked, 10_000, &config, &options);
+        let charged = payload_with(100.0, 2.0, 2.0, 1.0);
+        evaluate_and_dispatch(&dir, &charged, 10_000, &config, &options);
         let items: Value = serde_json::from_str(&std::fs::read_to_string(&queue).unwrap()).unwrap();
         let items = items.as_array().unwrap();
         assert_eq!(items.len(), 50);
@@ -805,7 +828,7 @@ mod tests {
 
     #[test]
     fn quiet_hours_put_alerts_off_and_unwanted_kinds_stay_silent() {
-        let dir = temp_dir("rules");
+        let (dir, waiting) = (temp_dir("rules"), temp_dir("rules-waiting"));
         let config = AlertConfig::default();
         let options = DispatchOptions::from_lookup(|key| match key {
             "NIO_ALERT_OFF" => Some("low_battery,tyre".to_string()),
@@ -813,17 +836,102 @@ mod tests {
             _ => None,
         });
         // 2026-03-01 in Shanghai. The battery is low and the car is not locked.
-        let at = |hour: i64| 1_772_294_400_000 + hour * 3_600_000;
+        let at = |hour: i64, minute: i64| 1_772_294_400_000 + (hour * 60 + minute) * 60_000;
         let payload = payload_with(10.0, 0.0, 2.0, 0.0);
-        let sent = |hour| -> Vec<&'static str> {
-            evaluate_and_dispatch(&dir, &payload, at(hour), &config, &options)
+        let sent = |dir: &Path, hour, minute| -> Vec<&'static str> {
+            evaluate_and_dispatch(dir, &payload, at(hour, minute), &config, &options)
                 .iter()
                 .map(|alert| alert.key)
                 .collect()
         };
-        assert!(sent(2).is_empty());
-        assert_eq!(sent(7), ["unlocked"]);
-        assert!(sent(8).is_empty(), "reported once");
+        assert!(sent(&dir, 2, 0).is_empty());
+        assert!(sent(&dir, 7, 0).is_empty(), "the wait starts now");
+        assert_eq!(sent(&dir, 7, 5), ["unlocked"]);
+        assert!(sent(&dir, 8, 0).is_empty(), "reported once");
+
+        // Read shortly before the quiet hours and still not locked after them.
+        assert!(sent(&waiting, -2, 58).is_empty());
+        assert!(sent(&waiting, 2, 0).is_empty());
+        assert_eq!(sent(&waiting, 7, 0), ["unlocked"]);
+        for dir in [dir, waiting] {
+            std::fs::remove_dir_all(dir).unwrap();
+        }
+    }
+
+    #[test]
+    fn an_unlocked_car_is_reported_once_it_stayed_so_for_five_minutes() {
+        let config = AlertConfig::default();
+        const START: i64 = 1_800_000_000_000;
+        let unlocked = || payload_with(80.0, 0.0, 2.0, 0.0);
+        let sent = |dir: &Path, second: i64, payload: &Value| -> Vec<&'static str> {
+            let options = DispatchOptions::default();
+            evaluate_and_dispatch(dir, payload, START + second * 1000, &config, &options)
+                .iter()
+                .map(|alert| alert.key)
+                .collect()
+        };
+        let none: [&str; 0] = [];
+
+        // Nothing is kept in between but the file, as after a restart. Reading more often, as a
+        // refresh by hand does, does not shorten the wait.
+        let dir = temp_dir("unlocked");
+        for second in [0, 10, 299] {
+            assert_eq!(sent(&dir, second, &unlocked()), none, "after {second} s");
+        }
+        assert_eq!(sent(&dir, 300, &unlocked()), ["unlocked"]);
+        assert_eq!(sent(&dir, 600, &unlocked()), none, "reported once");
+        let repeat = 300 + config.cooldown_ms / 1000;
+        assert_eq!(sent(&dir, repeat - 1, &unlocked()), none);
+        assert_eq!(sent(&dir, repeat, &unlocked()), ["unlocked"]);
+        std::fs::remove_dir_all(dir).unwrap();
+
+        // Locked, a door opened or driven on in between: the wait starts again.
+        let mut open = unlocked();
+        open["data"]["status"]["door_status"]["door_ajar_front_left_status"] = json!(0);
+        let locked = payload_with(80.0, 0.0, 2.0, 1.0);
+        let driving = payload_with(80.0, 0.0, 1.0, 0.0);
+        for (name, between) in [("locked", locked), ("open", open), ("driving", driving)] {
+            let dir = temp_dir("unlocked-again");
+            assert_eq!(sent(&dir, 0, &unlocked()), none, "{name}");
+            assert_eq!(sent(&dir, 200, &between), none, "{name}");
+            assert_eq!(sent(&dir, 400, &unlocked()), none, "{name}");
+            assert_eq!(sent(&dir, 699, &unlocked()), none, "{name}");
+            assert_eq!(sent(&dir, 700, &unlocked()), ["unlocked"], "{name}");
+            std::fs::remove_dir_all(dir).unwrap();
+        }
+
+        // The other alerts do not wait.
+        let dir = temp_dir("unlocked-low");
+        let low = payload_with(10.0, 0.0, 2.0, 0.0);
+        assert_eq!(sent(&dir, 0, &low), ["low_battery"]);
+        assert_eq!(sent(&dir, 300, &low), ["unlocked"]);
+        std::fs::remove_dir_all(dir).unwrap();
+    }
+
+    #[test]
+    fn an_update_neither_repeats_nor_drops_the_alert_about_an_unlocked_car() {
+        let dir = temp_dir("unlocked-update");
+        let file = dir.join("vehicle-alerts.json");
+        let unlocked = payload_with(80.0, 0.0, 2.0, 0.0);
+        let now = 1_800_000_000_000;
+        let sent = |now: i64| {
+            let (config, options) = (AlertConfig::default(), DispatchOptions::default());
+            evaluate_and_dispatch(&dir, &unlocked, now, &config, &options).len()
+        };
+        // Written by v2.18.0: told a minute ago.
+        let told = json!({"active": {"unlocked": true}, "notifiedAt": {"unlocked": now - 60_000}});
+        std::fs::write(&file, told.to_string()).unwrap();
+        assert_eq!(sent(now), 0);
+        assert_eq!(sent(now + UNLOCKED_WAIT_MS), 0);
+        // Nothing told yet.
+        std::fs::write(&file, r#"{"active":{},"notifiedAt":{}}"#).unwrap();
+        assert_eq!(sent(now), 0);
+        assert_eq!(sent(now + UNLOCKED_WAIT_MS), 1);
+        // The clock was ahead when the wait began.
+        let ahead = json!({"active": {}, "notifiedAt": {}, "since": {"unlocked": now + DAY_MS}});
+        std::fs::write(&file, ahead.to_string()).unwrap();
+        assert_eq!(sent(now), 0);
+        assert_eq!(sent(now + UNLOCKED_WAIT_MS), 1);
         std::fs::remove_dir_all(dir).unwrap();
     }
 

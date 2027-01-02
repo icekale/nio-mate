@@ -10,7 +10,7 @@ interface Kind { id: string; label: string; hint?: string }
 const GROUPS: { title: string; kinds: Kind[] }[] = [
   { title: t`车况`, kinds: [
     { id: "low_battery", label: t`电量偏低`, hint: t`默认低于 20% 时提醒` },
-    { id: "unlocked", label: t`车辆未上锁`, hint: t`停好后门窗已关但没锁车` },
+    { id: "unlocked", label: t`车辆未上锁`, hint: t`停好、车门都关上后，连续约 5 分钟没锁车` },
     { id: "charge_complete", label: t`充电完成` },
     { id: "tyre", label: t`胎压异常`, hint: t`车辆上报了胎压才会提醒` },
     { id: "warning", label: t`车辆报警`, hint: t`车机上出现新的报警时提醒，没有解除的每天再提醒一次` },

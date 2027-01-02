@@ -93,37 +93,46 @@ fn poll_vehicle_dispatches_vehicle_alerts_once_per_activation() {
         }),
     };
     let rt = tokio::runtime::Runtime::new().unwrap();
-    let mut renewer = NoRenew;
-    rt.block_on(async {
-        for _ in 0..2 {
-            nio_mated::fetch::poll_vehicle(&config, &state, &transport, &mut renewer)
-                .await
-                .unwrap();
-        }
-    });
+    let poll_twice = || {
+        let mut renewer = NoRenew;
+        rt.block_on(async {
+            for _ in 0..2 {
+                nio_mated::fetch::poll_vehicle(&config, &state, &transport, &mut renewer)
+                    .await
+                    .unwrap();
+            }
+        });
+        let items = std::fs::read_to_string(&queue).unwrap();
+        serde_json::from_str::<Vec<Value>>(&items).unwrap()
+    };
+    let alerts = root
+        .join("data/profiles")
+        .join(&config.profile)
+        .join("vehicle-1")
+        .join("vehicle-alerts.json");
+    let read_state =
+        || serde_json::from_str::<Value>(&std::fs::read_to_string(&alerts).unwrap()).unwrap();
 
-    let items: Value = serde_json::from_str(&std::fs::read_to_string(&queue).unwrap()).unwrap();
-    let items = items.as_array().unwrap();
-    assert_eq!(items.len(), 3);
+    let items = poll_twice();
+    assert_eq!(items.len(), 2);
     assert_eq!(items[0]["id"], 1);
     assert_eq!(items[0]["title"], "车辆电量偏低");
     assert_eq!(items[0]["body"], "当前电量 15%，实际续航 60 km");
     assert_eq!(items[0]["tag"], "vehicle");
     assert_eq!(items[1]["id"], 2);
-    assert_eq!(items[1]["title"], "车辆未上锁");
-    assert_eq!(items[2]["title"], "车辆报警");
-    assert_eq!(items[2]["body"], "左前轮胎压力低");
+    assert_eq!(items[1]["title"], "车辆报警");
+    assert_eq!(items[1]["body"], "左前轮胎压力低");
 
-    let state_json: Value = serde_json::from_str(
-        &std::fs::read_to_string(
-            root.join("data/profiles")
-                .join(&config.profile)
-                .join("vehicle-1")
-                .join("vehicle-alerts.json"),
-        )
-        .unwrap(),
-    )
-    .unwrap();
+    // First read as unlocked five minutes ago.
+    let mut state_json = read_state();
+    let since = state_json["since"]["unlocked"].as_i64().unwrap();
+    state_json["since"]["unlocked"] = json!(since - 5 * 60_000);
+    std::fs::write(&alerts, state_json.to_string()).unwrap();
+    let items = poll_twice();
+    assert_eq!(items.len(), 3);
+    assert_eq!(items[2]["title"], "车辆未上锁");
+
+    let state_json = read_state();
     assert_eq!(state_json["active"]["low_battery"], true);
     assert_eq!(state_json["active"]["unlocked"], true);
     assert!(state_json["notifiedAt"]["low_battery"].as_i64().unwrap() > 0);

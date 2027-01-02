@@ -20,7 +20,7 @@
 </p>
 
 <p align="center">
-  <img alt="Version" src="https://img.shields.io/badge/version-2.18.0-16a34a">
+  <img alt="Version" src="https://img.shields.io/badge/version-2.18.1-16a34a">
   <img alt="macOS" src="https://img.shields.io/badge/macOS-14%2B-111827">
   <img alt="Docker" src="https://img.shields.io/badge/Docker-amd64%20%7C%20arm64-2496ED">
   <img alt="License" src="https://img.shields.io/badge/license-AGPL--3.0-blue">
@@ -329,6 +329,10 @@ npm run dev
 - 应用标志和登录页插画由本项目自行绘制。
 
 ## 更新日志
+
+### v2.18.1
+
+- **刚停好车不再马上提醒「车辆未上锁」**：停好、车门都关上后，连续约 5 分钟还没锁才提醒。这期间锁了车、开了车门或又开走，就重新算。一直没锁时，仍然每 6 小时再提醒一次。关掉「记录所有车辆的行程」时车况读得少，会更晚：默认白天约 30–45 分钟，晚上约 60–75 分钟。
 
 ### v2.18.0
 
