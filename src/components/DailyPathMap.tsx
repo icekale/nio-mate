@@ -64,7 +64,7 @@ function Shown({ trip: { index, drive, line }, color }: { trip: Drawn; color: st
 
 function DayMap({ trips, shown, here }: { trips: Drawn[]; shown: Drawn; here: Point | null }) {
   const whole = useMemo(() => trips.flatMap(trip => trip.line), [trips]);
-  return <div className="map-wrap path-map-wrap">
+  return <div className="map-wrap">
     <MapContainer center={whole[0]} zoom={14} scrollWheelZoom className="map path-map">
       <TileLayer {...MAP_TILES} />
       <Focus on={shown.line.length ? shown.line : whole} />
@@ -119,7 +119,7 @@ export function DailyPathMap({ tracks, stamp, current }: {
   const total = ({ trips, distanceKm }: typeof path) => t`${trips.length} 段 · ${lengthText(distanceKm)}`;
   const here = path && current && isValidGps(current.lat, current.lng) && localDayKey(current.ts) === path.day ? mapPoint(current.lat, current.lng) : null;
 
-  return <details className="trend-drawer path-drawer" open={open} onToggle={event => setOpen(event.currentTarget.open)}>
+  return <details className="trend-drawer" open={open} onToggle={event => setOpen(event.currentTarget.open)}>
     <summary><span>{t`每日行驶路径`}</span>
       <span className="drawer-summary-meta">{path ? t`${dayLabel(path.day)} · ${path.trips.length} 段 · ${lengthText(path.distanceKm)}` : drives && t`最近没有行驶`}</span></summary>
     {/* 收起时把地图拿掉：藏着的地图没有大小，再打开时会画错 */}

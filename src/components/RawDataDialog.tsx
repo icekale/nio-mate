@@ -11,7 +11,7 @@ export function RawDataDialog({ title, data, onClose }: { title: string; data: B
       <header className="card-rvs-head">
         <h3 id="card-rvs-title">{title}</h3>
         <div className="card-rvs-actions">
-          <button type="button" className="btn ghost btn-sm" onClick={() => void navigator.clipboard.writeText(json)}>{t`复制 JSON`}</button>
+          <button type="button" className="btn ghost" onClick={() => void navigator.clipboard.writeText(json)}>{t`复制 JSON`}</button>
           <button type="button" className="card-tool-btn" aria-label={t`关闭`} onClick={onClose}>×</button>
         </div>
       </header>

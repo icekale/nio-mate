@@ -212,7 +212,7 @@ export function CheckinPanel({ checkinMeta, checkinData, checkinHistory, onTrigg
   };
 
   return <section className="panel checkin-panel">
-    {configError && account?.loggedIn !== false && <div className="alert alert-danger" role="alert">{configError}</div>}
+    {configError && account?.loggedIn !== false && <div className="alert" role="alert">{configError}</div>}
     <div className="checkin-summary">
       <div>
         <h2 className="sync-heading">{!checkinData ? t`等待查询签到状态` : checkinData.checked_in ? t`今日已签到` : t`今日未签到`}</h2>

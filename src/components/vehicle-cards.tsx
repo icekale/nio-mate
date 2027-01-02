@@ -104,7 +104,7 @@ function doors({ data, status }: CardInput): Drawn {
           title={open === null ? NO_DATA : open ? t`开启‖门` : t`关闭‖门`}>{label}{open === null && " —"}</div>)}
       </div>
       <div className="door-legend">
-        <span className="door-legend-item door-legend-closed">{t`关闭‖门`}</span>
+        <span className="door-legend-item">{t`关闭‖门`}</span>
         <span className="door-legend-item door-legend-open">{t`开启‖门`}</span>
       </div>
       <RowItem label={t`钥匙感应距离`} value={str(status.door_status, "peps_entry_distance")} />
@@ -138,7 +138,7 @@ function tyres({ status }: CardInput): Drawn {
       {tyres.map(tyre => <div key={tyre.label} className="tyre-cell">
         <span className="tyre-cell-label">{tyre.label}</span>
         <span className="tyre-cell-press">{tyre.press === null ? DASH : `${press(tyre.press)} bar`}</span>
-        <span className="tyre-cell-temp">{degrees(tyre.temp, "°C")}</span>
+        <span>{degrees(tyre.temp, "°C")}</span>
       </div>)}
     </div>,
     glance: none ? NO_DATA : `${tyres.map(tyre => press(tyre.press)).join(" / ")} bar`,
