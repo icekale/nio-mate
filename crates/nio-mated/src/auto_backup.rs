@@ -21,7 +21,7 @@ use std::sync::{Arc, Mutex};
 use std::time::Duration;
 
 /// In the data directory, readable for the owner only. It holds the key made from the backup
-/// password and the password of the WebDAV server.
+/// password and the passwords of the WebDAV server and the S3 bucket.
 pub(crate) const FILE: &str = "auto-backup.json";
 const HOUR_MS: i64 = 60 * 60 * 1000;
 /// Every day at 04:00 in China; a machine that is off or asleep then does it afterwards.
@@ -54,6 +54,7 @@ struct Saved {
     key: Option<SealKey>,
     folder: Target,
     webdav: Target,
+    s3: Target,
     /// The backup this data came from.
     restored: Option<Restored>,
 }
@@ -65,12 +66,13 @@ struct Restored {
     from: i64,
 }
 
-const KINDS: [&str; 2] = ["folder", "webdav"];
+const KINDS: [&str; 3] = ["folder", "webdav", "s3"];
 
 impl Saved {
     fn target(&mut self, kind: &str) -> &mut Target {
         match kind {
             "folder" => &mut self.folder,
+            "s3" => &mut self.s3,
             _ => &mut self.webdav,
         }
     }
@@ -146,6 +148,13 @@ fn status(data_dir: &Path) -> Value {
                 shown["url"] = json!(url);
                 shown["user"] = json!(user);
             }
+            Some(Place::S3 {
+                url, region, user, ..
+            }) => {
+                shown["url"] = json!(url);
+                shown["region"] = json!(region);
+                shown["user"] = json!(user);
+            }
             None => {}
         }
         shown
@@ -156,6 +165,7 @@ fn status(data_dir: &Path) -> Value {
         "hasPassword": saved.key.is_some(),
         "folder": target(&saved.folder),
         "webdav": target(&saved.webdav),
+        "s3": target(&saved.s3),
         "running": job.running,
         "restoreError": job.restore_error,
         "restored": saved.restored,
@@ -163,8 +173,8 @@ fn status(data_dir: &Path) -> Value {
     })
 }
 
-/// The place described by the page. An empty WebDAV password means the saved one, but only for the
-/// same server.
+/// The place described by the page. An empty password means the saved one, but only for the same
+/// server.
 fn place_from(config: &DaemonConfig, input: &Value, saved: &Saved) -> Result<Place, String> {
     let given = |key: &str| input[key].as_str().unwrap_or("").trim().to_string();
     if input["kind"] == "folder" {
@@ -185,12 +195,21 @@ fn place_from(config: &DaemonConfig, input: &Value, saved: &Saved) -> Result<Pla
     }
     let url = folder_url(&given("url"))?;
     let mut password = input["password"].as_str().unwrap_or("").to_string();
+    let s3 = input["kind"] == "s3";
+    let before = if s3 { &saved.s3 } else { &saved.webdav };
     if password.is_empty() {
-        if let Some(Place::Webdav {
-            url: known,
-            password: kept,
-            ..
-        }) = &saved.webdav.place
+        if let Some(
+            Place::Webdav {
+                url: known,
+                password: kept,
+                ..
+            }
+            | Place::S3 {
+                url: known,
+                password: kept,
+                ..
+            },
+        ) = &before.place
         {
             let same = folder_url(known).is_ok_and(|known| known.origin() == url.origin());
             if same {
@@ -199,7 +218,19 @@ fn place_from(config: &DaemonConfig, input: &Value, saved: &Saved) -> Result<Pla
         }
     }
     if given("user").is_empty() || password.is_empty() {
-        return Err("请填写 WebDAV 的账号和密码".to_string());
+        let missing = match s3 {
+            true => "请填写 AccessKey ID 和 AccessKey Secret",
+            false => "请填写 WebDAV 的账号和密码",
+        };
+        return Err(missing.to_string());
+    }
+    if s3 {
+        return Ok(Place::S3 {
+            url: given("url"),
+            region: given("region"),
+            user: given("user"),
+            password: password.trim().to_string(),
+        });
     }
     Ok(Place::Webdav {
         // As it was typed, because the page shows it again.
@@ -317,6 +348,7 @@ fn kind_of(place: &Place) -> &'static str {
     match place {
         Place::Folder { .. } => "folder",
         Place::Webdav { .. } => "webdav",
+        Place::S3 { .. } => "s3",
     }
 }
 
@@ -536,6 +568,7 @@ fn tell(config: &DaemonConfig, now: i64) {
         let target = saved.target(kind);
         let place = match kind {
             "folder" => "目录",
+            "s3" => "S3",
             _ => "WebDAV",
         };
         let last = match target.done_at {

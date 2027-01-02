@@ -1,4 +1,6 @@
-//! Where backups are kept: a folder of this machine or a WebDAV server.
+//! Where backups are kept: a folder of this machine, a WebDAV server or an S3 bucket.
+
+mod s3;
 
 use quick_xml::events::Event;
 use reqwest::{Method, RequestBuilder, Response, StatusCode};
@@ -15,6 +17,17 @@ pub enum Place {
     },
     Webdav {
         url: String,
+        user: String,
+        password: String,
+    },
+    /// Also what OSS, COS, R2, MinIO and others speak.
+    S3 {
+        /// Of the bucket itself. Some providers want its name in the host, others in the path, and
+        /// a domain of one's own does not hold it at all.
+        url: String,
+        /// Empty when the address says it.
+        region: String,
+        /// The id of the access key and its secret.
         user: String,
         password: String,
     },
@@ -57,6 +70,8 @@ impl Place {
                 Ok(())
             }
             Self::Webdav { .. } => Dav::new(self)?.make_folder().await,
+            // The owner creates the bucket; listing it shows whether it is there.
+            Self::S3 { .. } => Ok(()),
         }
     }
 
@@ -76,6 +91,7 @@ impl Place {
                 files.collect()
             }
             Self::Webdav { .. } => Dav::new(self)?.list().await?,
+            Self::S3 { .. } => s3::Bucket::new(self)?.list().await?,
         };
         found.retain(|file: &Found| is_backup(&file.name));
         found.sort_by_key(|file| std::cmp::Reverse(moment(&file.name).to_string()));
@@ -100,8 +116,32 @@ impl Place {
                 let copied = copied.await.map_err(|err| err.to_string())?;
                 copied.map_err(|err| format!("写入目录失败：{}", reason(&err)))
             }
-            Self::Webdav { .. } => Dav::new(self)?.store(file, name).await,
+            Self::Webdav { .. } | Self::S3 { .. } => {
+                let stored = self.upload(file, name).await;
+                if stored.is_err() {
+                    let _ = self.remove(name).await;
+                }
+                stored
+            }
         }
+    }
+
+    async fn upload(&self, file: &Path, name: &str) -> Result<(), String> {
+        let bytes = std::fs::read(file).map_err(|err| reason(&err))?;
+        let size = bytes.len() as u64;
+        match self {
+            Self::S3 { .. } => s3::Bucket::new(self)?.put(name, bytes).await?,
+            _ => Dav::new(self)?.put(name, bytes).await?,
+        }
+        // Some servers say yes to an upload that was cut off, others list it a little later.
+        let whole = |found: &Found| found.name == name && found.size == size;
+        for pause in [0, 2, 5] {
+            tokio::time::sleep(Duration::from_secs(pause)).await;
+            if self.list().await?.iter().any(whole) {
+                return Ok(());
+            }
+        }
+        Err("传上去的备份不完整".to_string())
     }
 
     pub async fn fetch(&self, name: &str, to: &Path) -> Result<(), String> {
@@ -117,7 +157,8 @@ impl Place {
                     .map(|_| ())
                     .map_err(|err| format!("读取备份失败：{}", reason(&err)))
             }
-            Self::Webdav { .. } => Dav::new(self)?.fetch(name, to).await,
+            Self::Webdav { .. } => download(Dav::new(self)?.get(name).await?, to).await,
+            Self::S3 { .. } => download(s3::Bucket::new(self)?.get(name).await?, to).await,
         }
     }
 
@@ -129,6 +170,7 @@ impl Place {
             Self::Folder { path } => std::fs::remove_file(path.join(name))
                 .map_err(|err| format!("删除旧备份失败：{}", reason(&err))),
             Self::Webdav { .. } => Dav::new(self)?.remove(name).await,
+            Self::S3 { .. } => s3::Bucket::new(self)?.remove(name).await,
         }
     }
 }
@@ -154,6 +196,26 @@ fn reason(err: &std::io::Error) -> String {
 const LONG: Duration = Duration::from_secs(60 * 60);
 const LIST: &str = r#"<?xml version="1.0" encoding="utf-8"?><propfind xmlns="DAV:"><prop><getcontentlength/><resourcetype/></prop></propfind>"#;
 
+// A redirect could hand the password to another server.
+fn client() -> Result<reqwest::Client, String> {
+    reqwest::Client::builder()
+        .user_agent("NIO-Mate (+https://github.com/icekale/nio-mate)")
+        .redirect(reqwest::redirect::Policy::none())
+        .connect_timeout(Duration::from_secs(15))
+        .timeout(Duration::from_secs(60))
+        .build()
+        .map_err(|_| "无法发起网络请求".to_string())
+}
+
+async fn download(mut response: Response, to: &Path) -> Result<(), String> {
+    let mut file = std::fs::File::create(to).map_err(|err| reason(&err))?;
+    let cut = "备份下载中断了，请重试";
+    while let Some(bytes) = response.chunk().await.map_err(|_| cut)? {
+        file.write_all(&bytes).map_err(|err| reason(&err))?;
+    }
+    Ok(())
+}
+
 struct Dav<'a> {
     http: reqwest::Client,
     /// Ends with a slash.
@@ -164,8 +226,7 @@ struct Dav<'a> {
 
 /// Accepts what people type: the slash at the end may be missing.
 pub fn folder_url(text: &str) -> Result<reqwest::Url, String> {
-    let wrong =
-        "WebDAV 地址要以 http:// 或 https:// 开头，例如 https://dav.jianguoyun.com/dav/nio-mate";
+    let wrong = "地址要以 http:// 或 https:// 开头";
     let mut url = reqwest::Url::parse(text.trim()).map_err(|_| wrong)?;
     if !matches!(url.scheme(), "http" | "https") || url.host_str().is_none() {
         return Err(wrong.to_string());
@@ -191,16 +252,8 @@ impl<'a> Dav<'a> {
         else {
             return Err("不是 WebDAV".to_string());
         };
-        // A redirect could hand the password to another server.
-        let http = reqwest::Client::builder()
-            .user_agent("NIO-Mate (+https://github.com/icekale/nio-mate)")
-            .redirect(reqwest::redirect::Policy::none())
-            .connect_timeout(Duration::from_secs(15))
-            .timeout(Duration::from_secs(60))
-            .build()
-            .map_err(|_| "无法发起网络请求")?;
         Ok(Self {
-            http,
+            http: client()?,
             folder: folder_url(url)?,
             user,
             password,
@@ -286,49 +339,27 @@ impl<'a> Dav<'a> {
             _ => return Err(Self::unexpected(response.status())),
         }
         let text = response.text().await;
-        files_in(&text.map_err(|_| "WebDAV 服务器的回答不完整")?)
-            .ok_or_else(|| "WebDAV 服务器的回答无法识别".to_string())
+        let text = text.map_err(|_| "WebDAV 服务器的回答不完整")?;
+        files_in(&text, DAV_TAGS).ok_or_else(|| "WebDAV 服务器的回答无法识别".to_string())
     }
 
-    async fn store(&self, file: &Path, name: &str) -> Result<(), String> {
-        let bytes = std::fs::read(file).map_err(|err| reason(&err))?;
-        let size = bytes.len() as u64;
+    async fn put(&self, name: &str, bytes: Vec<u8>) -> Result<(), String> {
         let request = self.request("PUT", self.file(name)?).timeout(LONG);
         let request = request.header("Content-Type", "application/octet-stream");
-        let stored = async {
-            let status = self.send(request.body(bytes)).await?.status();
-            if !status.is_success() {
-                return Err(Self::unexpected(status));
-            }
-            // Some servers say yes to an upload that was cut off, others list it a little later.
-            let whole = |found: &Found| found.name == name && found.size == size;
-            for pause in [0, 2, 5] {
-                tokio::time::sleep(Duration::from_secs(pause)).await;
-                if self.list().await?.iter().any(whole) {
-                    return Ok(());
-                }
-            }
-            Err("传到 WebDAV 的文件不完整".to_string())
-        };
-        let stored = stored.await;
-        if stored.is_err() {
-            let _ = self.remove(name).await;
+        let status = self.send(request.body(bytes)).await?.status();
+        match status.is_success() {
+            true => Ok(()),
+            false => Err(Self::unexpected(status)),
         }
-        stored
     }
 
-    async fn fetch(&self, name: &str, to: &Path) -> Result<(), String> {
+    async fn get(&self, name: &str) -> Result<Response, String> {
         let request = self.request("GET", self.file(name)?).timeout(LONG);
-        let mut response = self.send(request).await?;
-        if !response.status().is_success() {
-            return Err(Self::unexpected(response.status()));
+        let response = self.send(request).await?;
+        match response.status().is_success() {
+            true => Ok(response),
+            false => Err(Self::unexpected(response.status())),
         }
-        let mut file = std::fs::File::create(to).map_err(|err| reason(&err))?;
-        let cut = "从 WebDAV 下载中断了，请重试";
-        while let Some(bytes) = response.chunk().await.map_err(|_| cut)? {
-            file.write_all(&bytes).map_err(|err| reason(&err))?;
-        }
-        Ok(())
     }
 
     async fn remove(&self, name: &str) -> Result<(), String> {
@@ -341,39 +372,41 @@ impl<'a> Dav<'a> {
     }
 }
 
-/// Name and size of everything in the answer to a PROPFIND. The prefix of the names differs from
-/// server to server.
-fn files_in(text: &str) -> Option<Vec<Found>> {
+/// What the whole answer, one file, its name and its size are called.
+const DAV_TAGS: [&str; 4] = ["multistatus", "response", "href", "getcontentlength"];
+
+/// Name and size of everything in a listing. The prefix of the tags differs from server to server.
+fn files_in(text: &str, [all, one, path, length]: [&str; 4]) -> Option<Vec<Found>> {
     let mut reader = quick_xml::Reader::from_str(text);
     let mut files = Vec::new();
     let (mut href, mut size, mut inside) = (String::new(), None, String::new());
-    let mut multistatus = false;
+    let mut listing = false;
     loop {
         match reader.read_event().ok()? {
             Event::Start(tag) => {
                 let name = tag.local_name().as_ref().to_ascii_lowercase();
-                multistatus |= name == "multistatus";
-                if name == "response" {
+                listing |= name == all;
+                if name == one {
                     (href, size) = (String::new(), None);
                 }
                 inside = name;
             }
             Event::Text(text) => {
                 let text = text.trim();
-                match inside.as_str() {
-                    "href" => href.push_str(text),
-                    "getcontentlength" => size = text.parse().ok().or(size),
-                    _ => {}
+                if inside == path {
+                    href.push_str(text);
+                } else if inside == length {
+                    size = text.parse().ok().or(size);
                 }
             }
             Event::End(tag) => {
                 inside.clear();
-                if tag.local_name().as_ref().eq_ignore_ascii_case("response") {
+                if tag.local_name().as_ref().eq_ignore_ascii_case(one) {
                     let name = href.rsplit('/').next().unwrap_or("").to_string();
                     files.extend(size.map(|size| Found { name, size }));
                 }
             }
-            Event::Eof => return multistatus.then_some(files),
+            Event::Eof => return listing.then_some(files),
             _ => {}
         }
     }
@@ -392,13 +425,13 @@ mod tests {
 <D:response xmlns:lp1="DAV:"><D:href>/dav/nio-mate/nio-mate-a1b2c3-20261231-040000.nmb</D:href><D:propstat><D:prop><lp1:getcontentlength>8123</lp1:getcontentlength><lp1:resourcetype/></D:prop></D:propstat></D:response>
 </D:multistatus>"#;
         let plain = r#"<multistatus xmlns="DAV:"><response><href>https://nas/x/nio-mate-a1b2c3-20261230-040000.nmb</href><propstat><prop><getcontentlength>7</getcontentlength></prop></propstat></response></multistatus>"#;
-        let found = files_in(apache).unwrap();
+        let found = files_in(apache, DAV_TAGS).unwrap();
         assert_eq!(found.len(), 1);
         assert_eq!(found[0].size, 8123);
         assert!(is_backup(&found[0].name));
         assert_eq!(moment(&found[0].name), "20261231-040000");
-        assert_eq!(files_in(plain).unwrap()[0].size, 7);
-        assert!(files_in("<html><body>login</body></html>").is_none());
+        assert_eq!(files_in(plain, DAV_TAGS).unwrap()[0].size, 7);
+        assert!(files_in("<html><body>login</body></html>", DAV_TAGS).is_none());
         for other in [
             "nio-mate-notes.nmb",
             "holiday.jpg",

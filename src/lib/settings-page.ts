@@ -55,7 +55,7 @@ export async function readBriefs(owner: SettingsOwner, env: EnvConfigResponse, l
   const mine = <T,>(ask: () => Promise<T>) => owner.family ? Promise.resolve(null) : ask().catch(() => null);
   const [backup, ai, home] = await Promise.all([mine(loadAutoBackup), mine(assistantKey.load), mine(homeKey.load)]);
   const failed = (log?.logs ?? []).filter((entry, i, all) => entry.level === "error" && all.findIndex(other => other.slot === entry.slot) === i).length;
-  const places = backup ? [backup.folder, backup.webdav].filter(place => place.on) : [];
+  const places = backup ? [backup.folder, backup.webdav, backup.s3].flatMap(place => place?.on ? [place] : []) : [];
   const last = Math.max(0, ...places.map(place => place.doneAt));
   return {
     reading: owner.stopped ? { text: t`已停止读取`, bad: true } : { text: t`${owner.cars} 辆车` },

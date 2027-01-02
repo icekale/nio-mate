@@ -16,6 +16,7 @@ nio-store = { path = "../nio-store" }
 axum = "0.8"
 base64 = "0.22"
 flate2 = "1"
+hmac = "0.12"
 quick-xml = "0.42"
 tar = { version = "0.4", default-features = false }
 if-addrs = "0.13"
