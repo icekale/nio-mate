@@ -1,186 +1,93 @@
-/** 与 crates/nio-fetch/src/poll.rs 对齐的纯函数（浏览器可用） */
-
+/** 多久读一次。真正按它读的是 crates/nio-fetch/src/poll.rs，规则要一致；页面用来写给人看 */
 import { t } from "../../apps/web/i18n.js";
-export const VEHICLE_POLL_DEFAULTS = {
-  driving: 900,
-  day: 1800,
-  night: 3600,
+
+type Pace = "driving" | "day" | "night";
+
+/** `usual` 是没有填写时的间隔，`tracked` 是记录行程时最长的间隔，单位都是秒 */
+const PACES = {
+  driving: { key: "NIO_VEHICLE_POLL_DRIVING_SEC", usual: 900, tracked: 60, label: t`行驶中` },
+  day: { key: "NIO_VEHICLE_POLL_DAY_SEC", usual: 1800, tracked: 300, label: t`白天` },
+  night: { key: "NIO_VEHICLE_POLL_NIGHT_SEC", usual: 3600, tracked: 300, label: t`夜间` },
 } as const;
+const UPDATING = { intervalSec: 120, reasonLabel: t`系统更新` };
+const SHORTEST_SEC = 15;
 
-export const VEHICLE_POLL_KEYS = [
-  "NIO_VEHICLE_POLL_DRIVING_SEC",
-  "NIO_VEHICLE_POLL_DAY_SEC",
-  "NIO_VEHICLE_POLL_NIGHT_SEC",
-  "NIO_DRIVE_TRACKING",
-] as const;
+/** `NIO_DRIVE_TRACKING` 只有写成 "0" 才是关 */
+export type VehiclePollEnv = Partial<Record<typeof PACES[Pace]["key"] | "NIO_DRIVE_TRACKING", string>>;
+export type VehiclePollIntervals = Record<Pace, number>;
 
-/** 行程记录开启时的最长间隔，与 crates/nio-fetch/src/poll.rs 一致 */
-export const TRACK_DRIVING_SEC = 60;
-export const TRACK_PARKED_SEC = 300;
-
-export function parsePollSec(value: string | undefined, fallback: number): number {
-  const n = Number(value);
-  if (!Number.isFinite(n) || n <= 0) return fallback;
-  return Math.max(15, Math.floor(n));
-}
-
-export function isDaytime(now = new Date()): boolean {
-  const minutes = now.getHours() * 60 + now.getMinutes();
-  return minutes >= 9 * 60 && minutes <= 17 * 60;
-}
-
-/** 蔚来 vehicle_state：1 = 行驶中 */
-export function isDrivingVehicleState(vehicleState: number | null): boolean {
-  return vehicleState === 1;
-}
-
-/** 行驶中不论几点都用行驶间隔；非行驶才按白天/夜间 */
-export function vehiclePollReason(
-  vehicleState: number | null,
-  now = new Date(),
-): "driving" | "day" | "night" {
-  if (isDrivingVehicleState(vehicleState)) return "driving";
-  return isDaytime(now) ? "day" : "night";
-}
-
-export const FOTA_POLL_SEC = 120;
-
-export function isFotaUpdating(fota: { fota_status?: number } | null | undefined): boolean {
-  return typeof fota?.fota_status === "number" && fota.fota_status !== 0;
-}
-
-export function vehiclePollLabel(reason: "driving" | "day" | "night" | "fota"): string {
-  return { driving: t`行驶中`, day: t`白天`, night: t`夜间`, fota: t`系统更新` }[reason];
-}
-
-export interface VehiclePollEnv {
-  NIO_VEHICLE_POLL_DRIVING_SEC?: string;
-  NIO_VEHICLE_POLL_DAY_SEC?: string;
-  NIO_VEHICLE_POLL_NIGHT_SEC?: string;
-  /** 除 "0" 外均视为开启 */
-  NIO_DRIVE_TRACKING?: string;
-}
-
-export interface VehiclePollIntervals {
-  driving: number;
-  day: number;
-  night: number;
-}
-
-/** 将设置页/env 中的拉取间隔规范化为字符串（空值用默认） */
+/** 没有填写的写上默认值 */
 export function normalizeVehiclePollEnv(env: VehiclePollEnv): Required<VehiclePollEnv> {
+  const written = (key: keyof VehiclePollEnv, otherwise: unknown) => env[key]?.trim() || String(otherwise);
   return {
-    NIO_VEHICLE_POLL_DRIVING_SEC:
-      env.NIO_VEHICLE_POLL_DRIVING_SEC?.trim() || String(VEHICLE_POLL_DEFAULTS.driving),
-    NIO_VEHICLE_POLL_DAY_SEC:
-      env.NIO_VEHICLE_POLL_DAY_SEC?.trim() || String(VEHICLE_POLL_DEFAULTS.day),
-    NIO_VEHICLE_POLL_NIGHT_SEC:
-      env.NIO_VEHICLE_POLL_NIGHT_SEC?.trim() || String(VEHICLE_POLL_DEFAULTS.night),
-    NIO_DRIVE_TRACKING: env.NIO_DRIVE_TRACKING?.trim() || "1",
+    NIO_VEHICLE_POLL_DRIVING_SEC: written(PACES.driving.key, PACES.driving.usual),
+    NIO_VEHICLE_POLL_DAY_SEC: written(PACES.day.key, PACES.day.usual),
+    NIO_VEHICLE_POLL_NIGHT_SEC: written(PACES.night.key, PACES.night.usual),
+    NIO_DRIVE_TRACKING: written("NIO_DRIVE_TRACKING", 1),
   };
 }
 
-export function getVehiclePollIntervals(env: VehiclePollEnv): VehiclePollIntervals {
-  const n = normalizeVehiclePollEnv(env);
-  const tracking = n.NIO_DRIVE_TRACKING !== "0";
-  const cap = (sec: number, max: number) => (tracking ? Math.min(sec, max) : sec);
-  return {
-    driving: cap(parsePollSec(n.NIO_VEHICLE_POLL_DRIVING_SEC, VEHICLE_POLL_DEFAULTS.driving), TRACK_DRIVING_SEC),
-    day: cap(parsePollSec(n.NIO_VEHICLE_POLL_DAY_SEC, VEHICLE_POLL_DEFAULTS.day), TRACK_PARKED_SEC),
-    night: cap(parsePollSec(n.NIO_VEHICLE_POLL_NIGHT_SEC, VEHICLE_POLL_DEFAULTS.night), TRACK_PARKED_SEC),
-  };
+export function parsePollSec(written: string | undefined, otherwise: number): number {
+  const sec = Math.floor(Number(written));
+  return Number(written) > 0 && Number.isFinite(sec) ? Math.max(SHORTEST_SEC, sec) : otherwise;
 }
 
-export function getVehiclePollIntervalSec(
-  env: VehiclePollEnv,
-  vehicleState: number | null,
-  now = new Date(),
-  fota?: { fota_status?: number } | null,
-): number {
-  return getVehiclePollInfo(env, vehicleState, now, fota).intervalSec;
+const tracking = (env: VehiclePollEnv) => env.NIO_DRIVE_TRACKING?.trim() !== "0";
+/** 自己填的间隔 */
+const ownSec = (env: VehiclePollEnv, pace: Pace) => parsePollSec(env[PACES[pace].key], PACES[pace].usual);
+/** 真正用的间隔 */
+const usedSec = (env: VehiclePollEnv, pace: Pace) => tracking(env) ? Math.min(ownSec(env, pace), PACES[pace].tracked) : ownSec(env, pace);
+const intervalsOf = (env: VehiclePollEnv): VehiclePollIntervals =>
+  ({ driving: usedSec(env, "driving"), day: usedSec(env, "day"), night: usedSec(env, "night") });
+
+/** 填的间隔有没有用：记录行程时，只有比它更短的才算数 */
+export const intervalsMatter = (env: VehiclePollEnv) =>
+  !tracking(env) || (["driving", "day", "night"] as const).some(pace => ownSec(env, pace) < PACES[pace].tracked);
+
+export const isDrivingVehicleState = (state: number | null) => state === 1;
+
+/** 现在该隔多久：车在装新软件时最勤，开着时不分白天夜里，停着时 9 点到 17 点算白天 */
+export function getVehiclePollInfo(env: VehiclePollEnv, state: number | null, now = new Date(), fota?: { fota_status?: number } | null) {
+  const intervals = intervalsOf(env);
+  if (fota?.fota_status) return { ...UPDATING, intervals };
+  const minute = now.getHours() * 60 + now.getMinutes();
+  const pace: Pace = isDrivingVehicleState(state) ? "driving" : minute >= 9 * 60 && minute <= 17 * 60 ? "day" : "night";
+  return { intervalSec: intervals[pace], reasonLabel: PACES[pace].label, intervals };
 }
 
-export function getVehiclePollInfo(
-  env: VehiclePollEnv,
-  vehicleState: number | null,
-  now = new Date(),
-  fota?: { fota_status?: number } | null,
-): {
-  intervalSec: number;
-  reason: "driving" | "day" | "night" | "fota";
-  reasonLabel: string;
-  intervals: VehiclePollIntervals;
-} {
-  const intervals = getVehiclePollIntervals(env);
-  if (isFotaUpdating(fota)) {
-    return {
-      intervalSec: FOTA_POLL_SEC,
-      reason: "fota",
-      reasonLabel: vehiclePollLabel("fota"),
-      intervals,
-    };
-  }
-  const reason = vehiclePollReason(vehicleState, now);
-  const intervalSec =
-    reason === "driving" ? intervals.driving : reason === "day" ? intervals.day : intervals.night;
-  return { intervalSec, reason, reasonLabel: vehiclePollLabel(reason), intervals };
-}
+/* ---------- 设置页 ---------- */
 
-export function minVehiclePollSec(env: VehiclePollEnv): number {
-  const intervals = getVehiclePollIntervals(env);
-  return Math.min(intervals.driving, intervals.day, intervals.night);
-}
-
-export function isVehiclePollKey(key: string): boolean {
-  return (VEHICLE_POLL_KEYS as readonly string[]).includes(key);
-}
-
-export const DEFAULT_CHANGE_POLL_SEC = 86400;
-
+export const DEFAULT_CHANGE_POLL_SEC = 86_400;
 export const CHANGE_POLL_OPTIONS = [
-  { sec: 86400, label: t`每 1 天` },
-  { sec: 43200, label: t`每 12 小时` },
-  { sec: 21600, label: t`每 6 小时` },
-] as const;
+  { sec: DEFAULT_CHANGE_POLL_SEC, label: t`每 1 天` },
+  { sec: 43_200, label: t`每 12 小时` },
+  { sec: 21_600, label: t`每 6 小时` },
+];
 
 /** 设置里按分钟填，存的仍是秒 */
 export const toMinutes = (sec: string) => String(Number((Number(sec) / 60).toFixed(2)));
-/** 填得不对时返回 null；最短 15 秒 */
+/** 填得不对时返回 null */
 export function toSeconds(minutes: string): string | null {
   const sec = Math.round(Number(minutes) * 60);
-  return minutes.trim() && Number.isFinite(sec) && sec >= 15 ? String(sec) : null;
-}
-
-/** 填的间隔有没有用：记录行程时，只有比它更短的才算数 */
-export function intervalsMatter(env: VehiclePollEnv): boolean {
-  const own = getVehiclePollIntervals({ ...env, NIO_DRIVE_TRACKING: "0" });
-  return env.NIO_DRIVE_TRACKING === "0" || own.driving < TRACK_DRIVING_SEC || own.day < TRACK_PARKED_SEC || own.night < TRACK_PARKED_SEC;
-}
-
-/** 现在实际多久读一次 */
-export function readingPace(env: VehiclePollEnv): string {
-  const { driving, day, night } = getVehiclePollIntervals(env);
-  return day === night ? t`行驶中${changePollLabel(driving)}，其他时间${changePollLabel(day)}`
-    : t`行驶中${changePollLabel(driving)}，白天${changePollLabel(day)}，夜间${changePollLabel(night)}`;
+  return minutes.trim() && Number.isFinite(sec) && sec >= SHORTEST_SEC ? String(sec) : null;
 }
 
 export function changePollLabel(sec: number | undefined): string {
   if (!sec) return "—";
-  const preset = CHANGE_POLL_OPTIONS.find((o) => o.sec === sec);
-  if (preset) return preset.label;
-  if (sec % 3600 === 0) return t`每 ${sec / 3600} 小时`;
-  if (sec % 60 === 0) return t`每 ${sec / 60} 分钟`;
-  return t`每 ${sec} 秒`;
+  return CHANGE_POLL_OPTIONS.find(option => option.sec === sec)?.label
+    ?? (sec % 3600 === 0 ? t`每 ${sec / 3600} 小时` : sec % 60 === 0 ? t`每 ${sec / 60} 分钟` : t`每 ${sec} 秒`);
 }
 
-export function formatPollSummary(
-  intervals: VehiclePollIntervals | null | undefined,
-  reasonLabel: string | undefined,
-  vehiclePollSec: number | undefined,
-  changePollSec: number | undefined,
-): string {
-  if (intervals) {
-    return t`行驶 ${intervals.driving}s · 白天 ${intervals.day}s · 夜间 ${intervals.night}s · 当前「${reasonLabel ?? "—"}」${vehiclePollSec ?? "—"}s · 换电${changePollLabel(changePollSec)}`;
-  }
-  return t`页面重读 ${vehiclePollSec ?? "—"}s · 换电${changePollLabel(changePollSec)}`;
+/** 现在实际多久读一次 */
+export function readingPace(env: VehiclePollEnv): string {
+  const { driving, day, night } = intervalsOf(env);
+  return day === night ? t`行驶中${changePollLabel(driving)}，其他时间${changePollLabel(day)}`
+    : t`行驶中${changePollLabel(driving)}，白天${changePollLabel(day)}，夜间${changePollLabel(night)}`;
+}
+
+export function formatPollSummary(intervals: VehiclePollIntervals | null | undefined, reason: string | undefined, vehicleSec: number | undefined, orderSec: number | undefined): string {
+  const [vehicle, orders] = [vehicleSec ?? "—", changePollLabel(orderSec)];
+  return intervals
+    ? t`行驶 ${intervals.driving}s · 白天 ${intervals.day}s · 夜间 ${intervals.night}s · 当前「${reason ?? "—"}」${vehicle}s · 换电${orders}`
+    : t`页面重读 ${vehicle}s · 换电${orders}`;
 }

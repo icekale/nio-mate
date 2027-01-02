@@ -1,142 +1,78 @@
+/** 从抓包软件复制出来的一个请求里，取出地址、登录信息和正文 */
 import { t } from "../../apps/web/i18n.js";
-export type CaptureMethod = "GET" | "POST" | "PUT" | "PATCH" | "DELETE" | "HEAD";
 
-export interface ParsedCapture {
-  url: string;
-  method: CaptureMethod;
-  token: string;
-  headerToken: string;
-  cookie: string;
-  userAgent: string;
-  mobileinfo: string;
-  body: string;
-}
+export type ParsedCapture = Record<"url" | "token" | "headerToken" | "cookie" | "userAgent" | "mobileinfo" | "body", string>
+  & { method: "GET" | "POST" | "PUT" | "PATCH" | "DELETE" | "HEAD" };
 
-const METHOD_RE = /^(GET|POST|PUT|PATCH|DELETE|HEAD)\s+(\S+)/i;
+const REQUEST = /^(?:(GET|POST|PUT|PATCH|DELETE|HEAD)\s+(\S+)|(https?:\/\/.+))/i;
+const HEADER_NAME = /^[a-z][a-z0-9-]{0,39}$/i;
 
-function headerValue(headers: Map<string, string>, name: string): string {
-  return headers.get(name.toLowerCase()) ?? "";
-}
-
-function isHeaderName(line: string): boolean {
-  return /^[A-Za-z][A-Za-z0-9-]*$/.test(line) && line.length <= 40;
-}
-
-/** 同时接受 `Name: value`，以及 Chrome 里名称、内容各占一行的复制结果。地址和请求头之间的空行会忽略。 */
-function parseHeaderLines(lines: string[]): { headers: Map<string, string>; body: string } {
+/** 请求头有两种样子：`Name: value` 写在一行，或者像 Chrome 那样名称和内容各占一行。遇到 JSON 就是正文 */
+function headersAndBody(lines: string[]) {
   const headers = new Map<string, string>();
-  const pending = lines.map((line) => line.trim()).filter(Boolean);
-  let body = "";
-
-  for (let i = 0; i < pending.length; i += 1) {
-    const line = pending[i];
-    if (line.startsWith("{") || line.startsWith("[")) {
-      body = pending.slice(i).join("\n");
-      break;
-    }
-
-    const colon = line.indexOf(":");
-    const keyPart = colon > 0 ? line.slice(0, colon).trim() : "";
-    if (colon > 0 && isHeaderName(keyPart)) {
-      headers.set(keyPart.toLowerCase(), line.slice(colon + 1).trim());
-      continue;
-    }
-
-    const next = pending[i + 1];
-    if (isHeaderName(line) && next && !isHeaderName(next)) {
+  for (let i = 0; i < lines.length; i++) {
+    const line = lines[i], next = lines[i + 1];
+    if (/^[{[]/.test(line)) return { headers, body: lines.slice(i).join("\n") };
+    const colon = line.indexOf(":"), name = line.slice(0, Math.max(colon, 0)).trim();
+    if (HEADER_NAME.test(name)) headers.set(name.toLowerCase(), line.slice(colon + 1).trim());
+    else if (HEADER_NAME.test(line) && next && !HEADER_NAME.test(next)) {
       headers.set(line.toLowerCase(), next);
-      i += 1;
+      i++;
     }
   }
-
-  return { headers, body };
+  return { headers, body: "" };
 }
 
-/** 从抓包原文拆出 URL、方法和会用到的请求头。不保留 Host、Content-Length 这类传输头。 */
 export function parseCapture(text: string): ParsedCapture {
-  const lines = text.replace(/\r\n/g, "\n").split("\n");
-  let url = "";
-  let method: CaptureMethod | "" = "";
-  const rest: string[] = [];
+  const lines = text.split(/\r?\n/).map(line => line.trim()).filter(line => line);
+  const start = lines.findIndex(line => REQUEST.test(line));
+  if (start < 0) throw new Error(t`没有找到 http 开头的请求地址`);
+  const [, verb, target, address] = REQUEST.exec(lines[start])!;
 
-  for (const rawLine of lines) {
-    const line = rawLine.trim();
-    if (!url) {
-      if (!line) continue;
-      const methodMatch = line.match(METHOD_RE);
-      if (methodMatch) {
-        method = methodMatch[1].toUpperCase() as CaptureMethod;
-        url = methodMatch[2];
-        continue;
-      }
-      if (/^https?:\/\//i.test(line)) {
-        url = line;
-        continue;
-      }
-      continue;
-    }
-    rest.push(rawLine);
-  }
-
-  const { headers, body: rawBody } = parseHeaderLines(rest);
-
-  if (!url) {
-    throw new Error(t`没有找到 http 开头的请求地址`);
-  }
-
-  const authorization = headerValue(headers, "authorization");
-  let token = authorization.replace(/^Bearer\s+/i, "").trim();
-  if (!token) {
-    const fallback = text.match(/authorization\s*:\s*bearer\s+(\S+)/i);
-    if (fallback) token = fallback[1];
-  }
-  const cookie = headerValue(headers, "cookie");
-  let headerToken = headerValue(headers, "token");
-  if (!headerToken && cookie) {
-    const fromCookie = cookie.match(/(?:^|;\s*)SZCRtoken=([^;]+)/i);
-    if (fromCookie) headerToken = fromCookie[1];
-  }
-  const userAgent = headerValue(headers, "user-agent");
-  const mobileinfo = headerValue(headers, "mobileinfo");
-  const contentType = headerValue(headers, "content-type");
-  const contentLength = headerValue(headers, "content-length");
-  let body = rawBody.trim();
-
-  if (!method) {
-    const hasBodyHint = Boolean(body) || (contentLength !== "" && contentLength !== "0") || /json/i.test(contentType);
-    method = hasBodyHint ? "POST" : "GET";
-  }
-  if (method === "GET" || method === "HEAD") {
-    body = "";
-  } else if (!body) {
-    body = "{}";
-  }
-
-  return { url, method, token, headerToken, cookie, userAgent, mobileinfo, body };
+  const { headers, body } = headersAndBody(lines.slice(start + 1));
+  const header = (name: string) => headers.get(name) ?? "";
+  const cookie = header("cookie");
+  // 没有写方法时，带正文的当作 POST
+  const sends = body || !["", "0"].includes(header("content-length")) || /json/i.test(header("content-type"));
+  const method = (verb?.toUpperCase() ?? (sends ? "POST" : "GET")) as ParsedCapture["method"];
+  return {
+    url: target ?? address,
+    method,
+    token: header("authorization").replace(/^Bearer\s+/i, "").trim() || (/authorization\s*:\s*bearer\s+(\S+)/i.exec(text)?.[1] ?? ""),
+    headerToken: header("token") || (/(?:^|;\s*)SZCRtoken=([^;]+)/i.exec(cookie)?.[1] ?? ""),
+    cookie,
+    userAgent: header("user-agent"),
+    mobileinfo: header("mobileinfo"),
+    body: method === "GET" || method === "HEAD" ? "" : body || "{}",
+  };
 }
 
-export function captureKind(url: string): "vehicle" | "change" | "stock" | "unknown" {
-  if (/vtravel\.link2shops\.com|ypJyActivity|goodsDetail/i.test(url)) return "stock";
-  if (/widget\/info|\/rvs\/vehicle|icar\.nio\.com|app\.nio\.com/i.test(url)) return "vehicle";
-  if (/gateway-front-external\.nio\.com|serviceOrder|aggr\/orders|\/otd\/car\//i.test(url)) return "change";
-  return "unknown";
-}
+/** 这个请求是读什么的，按地址判断 */
+const KINDS = [
+  ["stock", /vtravel\.link2shops\.com|ypJyActivity|goodsDetail/i],
+  ["vehicle", /widget\/info|\/rvs\/vehicle|icar\.nio\.com|app\.nio\.com/i],
+  ["change", /gateway-front-external\.nio\.com|serviceOrder|aggr\/orders|\/otd\/car\//i],
+] as const;
+export const captureKind = (url: string) => KINDS.find(([, address]) => address.test(url))?.[0] ?? "unknown";
 
-export function captureSummary(parsed: ParsedCapture): string {
-  let path = parsed.url;
+/** 地址里 `?` 后面可能有登录信息，不写出来 */
+function addressOf(url: string): string {
   try {
-    const url = new URL(parsed.url);
-    path = `${url.host}${url.pathname}`;
+    const { host, pathname } = new URL(url);
+    return host + pathname;
   } catch {
-    path = parsed.url.split("?")[0] ?? parsed.url;
+    return url.split("?")[0];
   }
-  const parts = [`${parsed.method} ${path}`];
-  if (parsed.token || parsed.headerToken) parts.push(t`已读取 Token`);
-  if (parsed.cookie) parts.push(t`已读取 Cookie`);
-  if (parsed.userAgent) parts.push(t`已读取 User-Agent`);
-  if (parsed.mobileinfo) parts.push(t`已读取 mobileinfo`);
-  if (parsed.method !== "GET" && parsed.method !== "HEAD") {
-    parts.push(parsed.body === "{}" ? t`正文 {}` : t`已读取正文`);
-  }
-  return parts.join(" · ");
+}
+
+/** 取到了什么，给用户核对；不写出登录信息本身 */
+export function captureSummary({ url, method, token, headerToken, cookie, userAgent, mobileinfo, body }: ParsedCapture): string {
+  return [
+    `${method} ${addressOf(url)}`,
+    (token || headerToken) && t`已读取 Token`,
+    cookie && t`已读取 Cookie`,
+    userAgent && t`已读取 User-Agent`,
+    mobileinfo && t`已读取 mobileinfo`,
+    body && (body === "{}" ? t`正文 {}` : t`已读取正文`),
+  ].filter(part => part).join(" · ");
 }

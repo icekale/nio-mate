@@ -1,47 +1,26 @@
 import { t } from "../../apps/web/i18n.js";
 import { updateStep } from "../../apps/web/modules/core.js";
-import type { VehicleResponse } from "./vehicle";
+import { isRecord, type Block } from "./rvs-normalize";
+import type { VehicleStatus } from "./vehicle";
 
 export { degrees, formatChargingPowerKw, tyreReadings, type TyreReading } from "../../apps/web/car-status.js";
 
-export type StatusBlock = Record<string, unknown>;
-
-export function statusBlock(
-  status: VehicleResponse["data"]["status"],
-  key: string,
-): StatusBlock | null {
-  const v = (status as Record<string, unknown>)[key];
-  return v && typeof v === "object" && !Array.isArray(v) ? (v as StatusBlock) : null;
+/** 一组读数；车没有上报时为 null */
+export function statusBlock(status: VehicleStatus, name: string): Block | null {
+  const block: unknown = Reflect.get(status, name);
+  return isRecord(block) ? block : null;
 }
 
-export function num(block: StatusBlock | null, key: string, fallback = 0): number {
-  const v = block?.[key];
-  return typeof v === "number" && Number.isFinite(v) ? v : fallback;
-}
+/** 读数照原样写，只把是和否换成文字 */
+const plain = (value: unknown) => typeof value === "boolean" ? value ? t`是` : t`否` : String(value);
+const number = (block: Block | null | undefined, key: string, otherwise: number) => Number.isFinite(block?.[key]) ? block![key] as number : otherwise;
 
-export function boolish(block: StatusBlock | null, key: string): boolean {
-  const v = block?.[key];
-  return v === true || v === 1;
-}
+export const str = (block: Block | null, key: string) => plain(block?.[key] === "" ? "—" : block?.[key] ?? "—");
 
-export function str(block: StatusBlock | null, key: string, fallback = "—"): string {
-  const v = block?.[key];
-  if (v == null || v === "") return fallback;
-  if (typeof v === "boolean") return v ? t`是` : t`否`;
-  if (typeof v === "number") return String(v);
-  return String(v);
-}
+export const onOff = (value: number | boolean | undefined) => value == null ? "—" : Number(value) >= 1 ? t`开启` : t`关闭‖开关`;
 
-export function onOff(v: number | boolean | undefined, activeAt = 1): string {
-  if (typeof v === "boolean") return v ? t`开启` : t`关闭‖开关`;
-  if (v == null) return "—";
-  return v >= activeAt ? t`开启` : t`关闭‖开关`;
-}
-
-export function windowPosLabel(pos: number): string {
-  if (pos <= 0) return t`关闭‖门`;
-  return `${Math.round(pos)}%`;
-}
+/** 车窗开了百分之几 */
+export const windowPosLabel = (open: number) => open > 0 ? `${Math.round(open)}%` : t`关闭‖门`;
 
 /** 充到多少会停。`lock_soc` 一直有值，锁定打开时才算数 */
 export function chargeLimit(soc: object | null | undefined): number | null {
@@ -49,36 +28,12 @@ export function chargeLimit(soc: object | null | undefined): number | null {
   return charging_limit ?? (soc_lock_status === 1 ? lock_soc : undefined) ?? max_soc ?? null;
 }
 
-export function chargerTypeLabel(type: number): string {
-  return (
-    {
-      0: t`无`,
-      1: t`交流慢充`,
-      2: t`直流快充`,
-      3: t`充电桩`,
-    }[type] ?? t`类型 ${type}`
-  );
-}
-
-export function vehlModeLabel(m: number): string {
-  return (
-    {
-      0: t`未知`,
-      1: t`舒适`,
-      2: t`节能`,
-      3: t`运动`,
-      4: t`舒适+`,
-    }[m] ?? t`模式 ${m}`
-  );
-}
-
-export function maintainStatusLabel(s: number): string {
-  return s >= 1 ? t`有待办` : t`正常`;
-}
-
-export function tripShareLabel(s: number): string {
-  return ({ 0: t`关闭‖开关`, 1: t`开启`, 2: t`进行中` })[s] ?? t`状态 ${s}`;
-}
+/** 编号对应的名称；没见过的编号照写，方便对照 */
+const named = (names: string[], other: (value: number) => string) => (value: number) => names[value] ?? other(value);
+export const chargerTypeLabel = named([t`无`, t`交流慢充`, t`直流快充`, t`充电桩`], type => t`类型 ${type}`);
+export const vehlModeLabel = named([t`未知`, t`舒适`, t`节能`, t`运动`, t`舒适+`], mode => t`模式 ${mode}`);
+export const tripShareLabel = named([t`关闭‖开关`, t`开启`, t`进行中`], state => t`状态 ${state}`);
+export const maintainStatusLabel = (waiting: number) => waiting >= 1 ? t`有待办` : t`正常`;
 
 /** 对照行驶和锁车停放时的读数得出：行驶时是 0，锁车后是 1；2 很少见，还不清楚 */
 export const mirrorLabel = (value: number) => ({ 0: t`已展开`, 1: t`已折叠` })[value] ?? t`状态 ${value}`;
@@ -99,30 +54,20 @@ export interface SoftwareState {
  */
 export function softwareState(fota: Record<string, unknown> | null | undefined): SoftwareState {
   const [current, last] = [versionName(fota?.current_version), versionName(fota?.last_version)];
-  const at = num(fota ?? null, "fota_status");
+  const at = number(fota, "fota_status", 0);
   // 安装进度是千分数
-  const done = at === 7 ? num(fota!, "download_percent", NaN) : at === 4 ? num(fota!, "flash_progress", NaN) / 10 : NaN;
+  const done = at === 7 ? number(fota, "download_percent", NaN) : at === 4 ? number(fota, "flash_progress", NaN) / 10 : NaN;
   const step = updateStep(at, done);
   if (!step || !last || !current || last === current) return { running: current, before: last === current ? "" : last, coming: null };
   return { running: last, before: "", coming: { version: current, step, percent: Number.isFinite(done) ? Math.max(0, Math.min(100, Math.round(done))) : null } };
 }
 
-export function rowsFromBlock(
-  block: StatusBlock | null,
-  labels: Record<string, string>,
-  format?: (key: string, value: unknown) => string | null,
-): Array<{ label: string; value: string }> {
-  if (!block) return [];
-  return Object.entries(labels)
-    .map(([key, label]) => {
-      const raw = block[key];
-      if (raw === undefined || raw === null) return null;
-      const formatted = format?.(key, raw);
-      const value = formatted ?? (typeof raw === "boolean" ? (raw ? t`是` : t`否`) : String(raw));
-      return { label, value };
-    })
-    .filter((x): x is { label: string; value: string } => x != null);
-}
+type Line = { label: string; value: string };
+
+/** 列出写了名称的几项，没有上报的不列；`format` 返回 null 时照原样写 */
+export const rowsFromBlock = (block: Block | null, labels: Record<string, string>, format?: (key: string, value: unknown) => string | null): Line[] =>
+  Object.entries(labels).filter(([key]) => block?.[key] != null)
+    .map(([key, label]) => ({ label, value: format?.(key, block![key]) ?? plain(block![key]) }));
 
 const switchLabel = (v: number) => ({ 0: t`关闭‖开关`, 1: t`开启` })[v] ?? t`状态 ${v}`;
 
@@ -140,13 +85,10 @@ const FIELDS: Record<string, [label: string, format: (value: number) => string]>
 };
 
 /** 列出整组字段；还没有中文名的显示原名 */
-export function autoRows(block: StatusBlock | null, skipKeys = new Set(["sample_time"])): Array<{ label: string; value: string }> {
-  if (!block) return [];
-  return Object.entries(block)
-    .filter(([key]) => !skipKeys.has(key))
-    .map(([key, value]) => ({
-      label: FIELDS[key]?.[0] ?? key,
-      value: typeof value === "boolean" ? (value ? t`是` : t`否`)
-        : typeof value === "number" && FIELDS[key] ? FIELDS[key][1](value) : String(value),
-    }));
+export function autoRows(block: Block | null): Line[] {
+  const { sample_time: _, ...readings } = block ?? {};
+  return Object.entries(readings).map(([key, value]) => {
+    const known = Object.hasOwn(FIELDS, key) ? FIELDS[key] : undefined;
+    return { label: known?.[0] ?? key, value: known && typeof value === "number" ? known[1](value) : plain(value) };
+  });
 }

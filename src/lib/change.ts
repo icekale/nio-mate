@@ -1,24 +1,20 @@
 import { fromServer, locale, t } from "../../apps/web/i18n.js";
-export interface PaymentInfoItem {
-  amount: number;
-  name: string;
-  type?: number;
-}
+import { dateWriter } from "./date-utils";
 
+/** 蔚来的一笔服务订单，只列出页面用到的 */
 export interface ServiceOrder {
+  orderNo: string;
   orderType: string;
   orderName: string;
-  createTime: number;
   orderStatus: string;
   orderStatusName: string;
-  orderNo: string;
+  createTime: number;
   vinCode?: string;
   vehicleId?: string;
-  url?: string;
-  paymentStatus?: string;
-  oipStatus?: number;
+  /** 原价 */
   priceCash?: string;
   payDesc?: string;
+  /** 用了权益 */
   isRight?: boolean;
   /** 实付和抵扣的方式，少付了才有；由服务器从订单详情补上 */
   payment?: { paid: number; coveredBy: string | null };
@@ -26,7 +22,6 @@ export interface ServiceOrder {
   pickUpName?: string;
   returnName?: string;
   address?: string;
-  cashChooseType?: string;
   extendInfo?: Record<string, unknown>;
 }
 
@@ -43,176 +38,92 @@ export interface ChangeResponse {
   serviceTime?: number;
 }
 
-export const ORDER_TYPE_LABELS: Record<string, string> = {
-  pe_shaman_change: t`换电`,
+/** 订单没有写名称时用 */
+const TYPE_NAMES: Record<string, string> = {
   pe_shaman: t`充电`,
+  pe_shaman_change: t`换电`,
   service_pe_discharge: t`放电`,
   battery_flexible_upgrade: t`灵活升级`,
   nsom_so_maintenance: t`一键维保`,
   nsom_so_chauffeur: t`驾享服务`,
-  so_case_accident: t`事故报案`,
   chauffeur_vehicle_delivery: t`一键送车`,
+  so_case_accident: t`事故报案`,
 };
+export const orderTypeLabel = ({ orderName, orderType }: ServiceOrder) => fromServer(orderName) || TYPE_NAMES[orderType] || orderType;
 
-export interface TypeStat {
-  type: string;
-  label: string;
-  count: number;
-  spent: number;
-}
+/** 订单状态有编号也有文字，不同服务用的编号不一样，两个都看；先看有没有完成 */
+const STATES: { tone: "success" | "danger" | "warning"; codes: string[]; words: RegExp }[] = [
+  { tone: "success", codes: ["100", "1000"], words: /完成|已支付/ },
+  { tone: "danger", codes: ["255", "900"], words: /取消|终止/ },
+  { tone: "warning", codes: ["30"], words: /进行|等待/ },
+];
+export const orderStatusTone = ({ orderStatus, orderStatusName }: ServiceOrder) =>
+  STATES.find(({ codes, words }) => codes.includes(orderStatus) || words.test(orderStatusName ?? ""))?.tone ?? "neutral";
 
-export interface ServiceSummary {
-  total: number;
-  byType: TypeStat[];
-  upgradeCount: number;
-  upgradeCompleted: number;
-  upgradeCancelled: number;
-  upgradeSpent: number;
-  upgradeAvgSpent: number;
-  upgradeDayCount: number;
-  upgradeMonthCount: number;
-  lastOrderTime: number | null;
-  orders: ServiceOrder[];
-}
+const money = new Intl.NumberFormat(locale, { minimumFractionDigits: 2, maximumFractionDigits: 2 });
+export const fmtMoney = (yuan: number) => `¥${money.format(yuan)}`;
+export const fmtSwapDate = dateWriter({ year: "numeric", month: "2-digit", day: "2-digit", hour: "2-digit", minute: "2-digit" });
 
-export function shortStationName(address: string): string {
-  return address.replace(/^\s*蔚来换电站|蔚来换电站\s*$/g, "").trim();
-}
+/* ---------- 地点 ---------- */
 
-export function orderTypeLabel(order: ServiceOrder): string {
-  return fromServer(order.orderName) || ORDER_TYPE_LABELS[order.orderType] || order.orderType;
-}
+export const shortStationName = (name: string) => name.replace(/^\s*蔚来换电站|蔚来换电站\s*$/g, "").trim();
 
-export function orderStatusTone(
-  order: ServiceOrder,
-): "success" | "warning" | "danger" | "neutral" {
-  const name = order.orderStatusName ?? "";
-  const code = order.orderStatus;
-  if (code === "100" || code === "1000" || name.includes("完成") || name.includes("已支付")) {
-    return "success";
-  }
-  if (code === "255" || code === "900" || name.includes("取消") || name.includes("终止")) {
-    return "danger";
-  }
-  if (name.includes("进行") || name.includes("等待") || code === "30") {
-    return "warning";
-  }
-  return "neutral";
-}
-
-export function fmtMoney(value: number): string {
-  return `¥${value.toLocaleString(locale, { minimumFractionDigits: 2, maximumFractionDigits: 2 })}`;
-}
-
-export function fmtSwapDate(ms: number): string {
-  return new Date(ms).toLocaleString(locale, {
-    year: "numeric",
-    month: "2-digit",
-    day: "2-digit",
-    hour: "2-digit",
-    minute: "2-digit",
-  });
-}
-
-function parsePaymentInfo(order: ServiceOrder): PaymentInfoItem[] {
-  const raw = order.extendInfo?.paymentInfo;
-  if (!Array.isArray(raw)) return [];
-  return raw.filter((p): p is PaymentInfoItem => typeof p === "object" && p !== null && "amount" in p);
-}
+type Extend = {
+  batteryCapLevel?: unknown;
+  targetBatteryCapLevel?: unknown;
+  dealer_info?: { dealer_name?: string; dealer_address?: string };
+  expected_service_location?: { poi_name?: string; poi_address?: string };
+  order_finish_info?: { finish_time?: number };
+};
+const extendOf = (order: ServiceOrder) => (order.extendInfo ?? {}) as Extend;
 
 export function orderLocation(order: ServiceOrder): string {
-  if (order.resourceAddress) return shortStationName(order.resourceAddress);
-  if (order.pickUpName && order.returnName) {
-    return `${shortStationName(order.pickUpName)} → ${shortStationName(order.returnName)}`;
-  }
-  if (order.pickUpName) return shortStationName(order.pickUpName);
-  if (order.returnName) return shortStationName(order.returnName);
-  if (order.address) return order.address;
-
-  const ext = order.extendInfo;
-  if (ext && typeof ext === "object") {
-    const dealer = ext.dealer_info as { dealer_name?: string } | undefined;
-    if (dealer?.dealer_name) return dealer.dealer_name;
-    const loc = ext.expected_service_location as { poi_name?: string; poi_address?: string } | undefined;
-    if (loc?.poi_name) return loc.poi_name;
-    if (loc?.poi_address) return loc.poi_address;
-  }
-  return "—";
+  const { dealer_info: dealer, expected_service_location: wanted } = extendOf(order);
+  const stations = order.resourceAddress ? [order.resourceAddress] : [order.pickUpName, order.returnName].filter(name => name);
+  return stations.map(name => shortStationName(name!)).join(" → ")
+    || order.address || dealer?.dealer_name || wanted?.poi_name || wanted?.poi_address || "—";
 }
 
-export function orderSpentAmount(order: ServiceOrder): number {
-  const cash = parseFloat(order.priceCash ?? "0");
-  if (cash > 0) return cash;
-  return parsePaymentInfo(order).reduce((s, p) => s + (p.amount ?? 0), 0);
+/* ---------- 花费 ---------- */
+
+type Fee = { name: string; amount: number };
+function feesOf({ extendInfo }: ServiceOrder): Fee[] {
+  const fees = extendInfo?.paymentInfo;
+  return Array.isArray(fees) ? fees.filter(fee => fee && typeof fee === "object" && "amount" in fee) : [];
+}
+
+/** 原价；订单上没有时是各项费用的合计 */
+function priceOf(order: ServiceOrder): number {
+  const written = Number.parseFloat(order.priceCash ?? "");
+  return written > 0 ? written : feesOf(order).reduce((sum, fee) => sum + (fee.amount ?? 0), 0);
 }
 
 export function orderAmount(order: ServiceOrder): string {
-  if (order.payment) return t`${order.payment.paid > 0 ? fmtMoney(order.payment.paid) : t`免费`}（原价 ${fmtMoney(orderSpentAmount(order))}）`;
+  const price = priceOf(order);
+  if (order.payment) return t`${order.payment.paid > 0 ? fmtMoney(order.payment.paid) : t`免费`}（原价 ${fmtMoney(price)}）`;
   if (order.payDesc) return fromServer(order.payDesc);
-  const spent = orderSpentAmount(order);
-  if (spent > 0) return fmtMoney(spent);
-
-  const items = parsePaymentInfo(order);
-  if (items.length > 0) {
-    return items.map((p) => `${fromServer(p.name)} ¥${p.amount}`).join(t`；`);
-  }
-  return "—";
+  if (price > 0) return fmtMoney(price);
+  return feesOf(order).map(fee => `${fromServer(fee.name)} ¥${fee.amount}`).join(t`；`) || "—";
 }
 
-function isCompletedOrder(order: ServiceOrder): boolean {
-  const name = order.orderStatusName ?? "";
-  return (
-    order.orderStatus === "100" ||
-    order.orderStatus === "1000" ||
-    name.includes("完成") ||
-    name.includes("已支付")
-  );
-}
-
-/** 灵活升级：0–399 日租，>400 月租 */
-export function classifyUpgradeRent(amount: number): "day" | "month" {
-  return amount >= 0 && amount <= 399 ? "day" : "month";
-}
-
-function isCancelledOrder(order: ServiceOrder): boolean {
-  const name = order.orderStatusName ?? "";
-  return order.orderStatus === "255" || order.orderStatus === "900" || name.includes("取消");
-}
+/* ---------- 一笔订单的详情 ---------- */
 
 export function orderDetailLines(order: ServiceOrder): { label: string; value: string }[] {
-  const lines: { label: string; value: string }[] = [];
-
-  if (order.orderNo) lines.push({ label: t`订单号`, value: order.orderNo });
-  if (order.vinCode) lines.push({ label: "VIN", value: order.vinCode });
-
-  if (order.payment?.coveredBy) lines.push({ label: t`抵扣方式`, value: order.payment.coveredBy });
-
-  const items = parsePaymentInfo(order);
-  for (const p of items) {
-    lines.push({ label: t`费用明细`, value: `${p.name} · ¥${p.amount}` });
-  }
-
-  const ext = order.extendInfo;
-  if (ext && typeof ext === "object") {
-    if (ext.batteryCapLevel != null && ext.targetBatteryCapLevel != null) {
-      lines.push({
-        label: t`电池规格`,
-        value: `${ext.batteryCapLevel} → ${ext.targetBatteryCapLevel}`,
-      });
-    }
-    const dealer = ext.dealer_info as { dealer_name?: string; dealer_address?: string } | undefined;
-    if (dealer?.dealer_address) {
-      lines.push({ label: t`服务中心`, value: `${dealer.dealer_name ?? ""} ${dealer.dealer_address}`.trim() });
-    }
-    const finish = ext.order_finish_info as { finish_time?: number } | undefined;
-    if (finish?.finish_time) {
-      lines.push({ label: t`完成时间`, value: fmtSwapDate(finish.finish_time * 1000) });
-    }
-    // welcome_message 不显示：服务完成或取消后，蔚来写的仍是「正在匹配专员接单」
-  }
-
-  return lines;
+  const { batteryCapLevel: before, targetBatteryCapLevel: after, dealer_info: dealer, order_finish_info: finish } = extendOf(order);
+  const line = (label: string, value: string | 0 | false | null | undefined) => value ? [{ label, value }] : [];
+  // welcome_message 不显示：服务完成或取消后，蔚来写的仍是「正在匹配专员接单」
+  return [
+    ...line(t`订单号`, order.orderNo),
+    ...line("VIN", order.vinCode),
+    ...line(t`抵扣方式`, order.payment?.coveredBy),
+    ...feesOf(order).flatMap(fee => line(t`费用明细`, `${fee.name} · ¥${fee.amount}`)),
+    ...line(t`电池规格`, before != null && after != null && `${before} → ${after}`),
+    ...line(t`服务中心`, dealer?.dealer_address && `${dealer.dealer_name ?? ""} ${dealer.dealer_address}`.trim()),
+    ...line(t`完成时间`, finish?.finish_time && fmtSwapDate(finish.finish_time * 1000)),
+  ];
 }
+
+/* ---------- 查找和合计 ---------- */
 
 const orderYear = (order: ServiceOrder) => new Date(order.createTime).getFullYear();
 /** 有订单的年份，新的在前 */
@@ -228,53 +139,30 @@ export function findOrders(orders: ServiceOrder[], year: number, text: string): 
   });
 }
 
-export function analyzeServiceOrders(response: ChangeResponse): ServiceSummary {
-  const orders = [...response.resultData.data].sort((a, b) => b.createTime - a.createTime);
+/** 灵活升级按日租还是按月租，只能从价钱看：日租最多 399 元 */
+const DAY_RENT_MAX = 399;
 
-  const typeMap = new Map<string, TypeStat>();
+export function analyzeServiceOrders({ resultData }: ChangeResponse) {
+  const orders = [...resultData.data].sort((a, b) => b.createTime - a.createTime);
+  const types = new Map<string, { type: string; label: string; count: number }>();
   for (const order of orders) {
-    const label = orderTypeLabel(order);
-    const prev = typeMap.get(order.orderType) ?? { type: order.orderType, label, count: 0, spent: 0 };
-    prev.count += 1;
-    const amt = parseFloat(order.priceCash ?? "0");
-    if (amt > 0) prev.spent += amt;
-    else {
-      const items = parsePaymentInfo(order);
-      prev.spent += items.reduce((s, p) => s + (p.amount ?? 0), 0);
-    }
-    typeMap.set(order.orderType, prev);
+    const known = types.get(order.orderType);
+    if (known) known.count++;
+    else types.set(order.orderType, { type: order.orderType, label: orderTypeLabel(order), count: 1 });
   }
-
-  const byType = [...typeMap.values()].sort((a, b) => b.count - a.count);
-
-  const upgradeOrders = orders.filter((o) => o.orderType === "battery_flexible_upgrade");
-  const upgradeCompleted = upgradeOrders.filter((o) => isCompletedOrder(o));
-  const upgradeCancelled = upgradeOrders.filter((o) => isCancelledOrder(o));
-  const upgradeSpent = upgradeCompleted.reduce((s, o) => s + orderSpentAmount(o), 0);
-  let upgradeDayCount = 0;
-  let upgradeMonthCount = 0;
-  for (const order of upgradeCompleted) {
-    const kind = classifyUpgradeRent(orderSpentAmount(order));
-    if (kind === "day") upgradeDayCount += 1;
-    else upgradeMonthCount += 1;
-  }
-
+  const upgrades = orders.filter(order => order.orderType === "battery_flexible_upgrade");
+  const rents = upgrades.filter(order => orderStatusTone(order) === "success").map(priceOf);
+  const byDay = rents.filter(rent => rent <= DAY_RENT_MAX).length;
   return {
-    total: orders.length,
-    byType,
-    upgradeCount: upgradeOrders.length,
-    upgradeCompleted: upgradeCompleted.length,
-    upgradeCancelled: upgradeCancelled.length,
-    upgradeSpent,
-    upgradeAvgSpent: upgradeCompleted.length ? upgradeSpent / upgradeCompleted.length : 0,
-    upgradeDayCount,
-    upgradeMonthCount,
-    lastOrderTime: orders[0]?.createTime ?? null,
     orders,
+    total: orders.length,
+    lastOrderTime: orders[0]?.createTime ?? null,
+    byType: [...types.values()].sort((a, b) => b.count - a.count),
+    upgradeCount: upgrades.length,
+    upgradeCompleted: rents.length,
+    upgradeDayCount: byDay,
+    upgradeMonthCount: rents.length - byDay,
+    upgradeSpent: rents.reduce((sum, rent) => sum + rent, 0),
   };
 }
-
-/** @deprecated use analyzeServiceOrders */
-export const analyzeSwapOrders = analyzeServiceOrders;
-export type SwapOrder = ServiceOrder;
-export type SwapSummary = ServiceSummary;
+export type ServiceSummary = ReturnType<typeof analyzeServiceOrders>;
