@@ -421,7 +421,7 @@ export interface TrayBridge {
 
 ### 5.5 桌面小组件（Tauri 新增）
 
-窗口 `widget` 加载 `/tray.html?widget`，注入同一份 `window.nioTray`，经 `tray_invoke` 调用；只有小组件能用 `widget-size`、`widget-drag`、`widget-menu`、`widget-show`。选了显示什么时，壳层调用 `window.nioWidgetShow`。开关、位置和显示哪辆车存在 `widget.json`，打开时经 `window.nioWidgetShows` 传给页面。做法和理由见 ADR 0020。
+窗口 `widget` 加载 `/tray.html?widget`，注入同一份 `window.nioTray`，经 `tray_invoke` 调用；只有小组件能用 `widget-size`、`widget-drag`、`widget-menu`、`widget-show`。`widget-menu` 的参数是 `[显示什么, 大小]` 两组选项，大小为 `small` 或 `medium`。选了其中一项时，壳层调用 `window.nioWidgetShow(shows, medium)`。开关、位置、显示哪辆车和大小存在 `widget.json`，打开时经 `window.nioWidgetShows` 和 `window.nioWidgetMedium` 传给页面。做法和理由见 ADR 0020。
 
 窗口 `radio-widget` 加载 `/tray.html?radio-widget`，开关和位置单独存在 `radio-widget.json`；`shows` 为 `player` 时收起节目单。它用 `radio` 控制面板里的播放器，参数为 `{do:"toggle"}`、`{do:"next"}`、`{do:"play",id}`、`{do:"seek",to}` 或 `{do:"skip",by}`（秒），其他形状返回 `ok: false`。
 

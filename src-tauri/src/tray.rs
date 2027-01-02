@@ -81,9 +81,9 @@ pub const MENU_TOGGLE_ID: &str = "panel-toggle";
 pub const MENU_QUIT_ID: &str = "quit";
 pub const MENU_REFRESH_ID: &str = "tray-refresh";
 pub const MENU_OPEN_ID: &str = "tray-open";
-pub const MENU_LABEL_SHOW: &str = "Show Panel";
-pub const MENU_LABEL_HIDE: &str = "Hide Panel";
-pub const MENU_LABEL_QUIT: &str = "Quit";
+pub const MENU_LABEL_SHOW: &str = "显示面板";
+pub const MENU_LABEL_HIDE: &str = "隐藏面板";
+pub const MENU_LABEL_QUIT: &str = "退出 NIO Mate";
 pub const TRAY_TOOLTIP: &str = "NIO Mate";
 /// Two pixels per point: an icon taller than the menu bar is drawn 22 points high.
 pub const TRAY_ICON_WIDTH: u32 = 36;
@@ -867,11 +867,11 @@ impl PanelController {
     fn update_menu_label(&self, visible: bool) {
         let item = self.inner.lock().unwrap().menu_toggle_item.clone();
         if let Some(item) = item {
-            let _ = item.set_text(if visible {
+            let _ = item.set_text(crate::words::say(if visible {
                 MENU_LABEL_HIDE
             } else {
                 MENU_LABEL_SHOW
-            });
+            }));
         }
     }
 
@@ -1041,8 +1041,14 @@ fn local_post(port: u16, path: &str) -> Result<(), String> {
 /// (Show/Hide Panel + Quit), left-click toggles the panel using `TrayIconEvent::Click.rect`.
 pub fn setup_tray(app: &AppHandle, state: &Arc<AppState>) -> Result<TrayInfo, String> {
     let icon = Image::new_owned(template_icon_rgba(), TRAY_ICON_WIDTH, TRAY_ICON_HEIGHT);
-    let toggle_item = MenuItem::with_id(app, MENU_TOGGLE_ID, MENU_LABEL_SHOW, true, None::<&str>)
-        .map_err(|e| format!("menu toggle item: {e}"))?;
+    let toggle_item = MenuItem::with_id(
+        app,
+        MENU_TOGGLE_ID,
+        crate::words::say(MENU_LABEL_SHOW),
+        true,
+        None::<&str>,
+    )
+    .map_err(|e| format!("menu toggle item: {e}"))?;
     let refresh_item = MenuItem::with_id(
         app,
         MENU_REFRESH_ID,
@@ -1063,8 +1069,14 @@ pub fn setup_tray(app: &AppHandle, state: &Arc<AppState>) -> Result<TrayInfo, St
         crate::widget::menu_item(app, Kind::Cars).map_err(|e| format!("menu widget item: {e}"))?;
     let radio_item = crate::widget::menu_item(app, Kind::Radio)
         .map_err(|e| format!("menu radio widget item: {e}"))?;
-    let quit_item = MenuItem::with_id(app, MENU_QUIT_ID, MENU_LABEL_QUIT, true, None::<&str>)
-        .map_err(|e| format!("menu quit item: {e}"))?;
+    let quit_item = MenuItem::with_id(
+        app,
+        MENU_QUIT_ID,
+        crate::words::say(MENU_LABEL_QUIT),
+        true,
+        None::<&str>,
+    )
+    .map_err(|e| format!("menu quit item: {e}"))?;
     let menu = MenuBuilder::new(app)
         .item(&refresh_item)
         .item(&open_item)

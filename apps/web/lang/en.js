@@ -952,6 +952,8 @@ window.nioWords = {
   "{0}的页面": "{0} pages",
   "上次同步 {0}": "Last synced {0}",
   "跟随当前车辆": "Follow the current car",
+  "小‖尺寸": "Small",
+  "中‖尺寸": "Medium",
   "全部车辆": "All cars",
   "{0}，{1}{2}读取": "{0}, {1}read {2}",
   "暂时读不到新数据，": "no new data right now, ",

@@ -105,6 +105,18 @@ html.tray-page, html.tray-page body {
 .widget[data-count="1"] .tray-car-num strong { font-size: 30px; line-height: 33px; }
 .widget[data-count="1"] .tray-car-num span { font-size: 14px; }
 .widget .tray-line { margin-top: auto; }
+/* 一辆车的中号：数字在左，车图在右 */
+.widget[data-count="1"][data-size="medium"] { width: 364px; }
+.tray-car-main { display: flex; flex: 1; align-items: stretch; gap: 12px; min-height: 0; }
+.widget .wide .tray-car-num { flex: none; flex-direction: column; align-items: flex-start; justify-content: flex-start; }
+.widget .wide .tray-car-num b { max-width: 130px; margin-bottom: auto; overflow: hidden; font-size: 13px; font-weight: 600; line-height: 17px; text-overflow: ellipsis; }
+.widget .wide .tray-car-num strong { font-size: 38px; line-height: 42px; }
+.widget .wide .tray-car-num span { font-size: 15px; font-weight: 600; line-height: 20px; }
+.widget .wide .tray-car-pic { position: relative; min-width: 0; height: auto; margin: 0; }
+.widget .wide .tray-car-pic img { position: absolute; inset: 0; object-position: 100% 100%; }
+.widget .wide .tray-bar { flex: none; height: 5px; margin: 9px 0 8px; }
+.tray-car-foot { display: flex; align-items: center; justify-content: space-between; gap: 12px; }
+.widget .wide .tray-line { min-width: 0; margin: 0; font-size: 12px; }
 .widget.stale :is(.tray-car-pic, .tray-car-num, .tray-bar) { opacity: .45; }
 .widget-empty { display: grid; align-content: center; justify-items: center; gap: 4px; padding: 8px; text-align: center; }
 .widget-empty b { font-weight: 600; }
@@ -204,6 +216,8 @@ html.tray-page, html.tray-page body {
 [data-skin=onvo] :is(.tray-hero, .widget:has(.tray-car)) { --t-text: #fff; --t-sub: #ffe9dd; --t-track: rgb(255 255 255 / 32%); --t-ok: #fff; --t-warn: #ffe08f; --t-bad: #ffe08f; color: #fff; }
 [data-skin=onvo] .tray-hero { padding: 10px 12px 9px; border-radius: 13px; background: linear-gradient(#0000 65%, #a5240a 65.5%, #8f1c08), linear-gradient(90deg, #9a1a0c, #b3240b 39%, #ffb27e 39.2%, #ff8d50 60%, #f95417); }
 [data-skin=onvo] .widget:has(.tray-car) { border-radius: 20px; background: linear-gradient(#9a1a0c, #a9200b 22%, #ff8d50 40%, #ffb27e 47%, #b3240b 47.4%, #8f1c08); }
+/* 中号的数字在左边，亮的一段只放在车后面，和面板一样 */
+[data-skin=onvo] .widget:has(.wide) { background: linear-gradient(#0000 65%, #a5240a 65.5%, #8f1c08), linear-gradient(90deg, #9a1a0c, #b3240b 39%, #ffb27e 39.2%, #ff8d50 60%, #f95417); }
 [data-skin=onvo] .widget.radio-widget { --go: var(--k-charge); }
 :root[data-skin=firefly] {
   --t-bg: var(--scene);

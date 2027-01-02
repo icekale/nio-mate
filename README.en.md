@@ -68,7 +68,7 @@ The menu bar panel (left) opens with a click on the icon, and the desktop widget
   <img src="docs/images/en/mac-tray.webp" alt="On the left, the menu bar panel with battery level, range, lock, check-in and rewards. On the right, desktop widgets for one car and for two cars">
 </p>
 
-The widget is off by default. Turn it on in the right-click menu of the menu bar icon. NIO Radio has its own widget, so you can listen to programmes from the desktop.
+The widget is off by default. Turn it on in the right-click menu of the menu bar icon, and right-click the widget to choose Small or Medium. NIO Radio has its own widget, so you can listen to programmes from the desktop.
 
 To line it up with system widgets such as Weather and Calendar, use the system widget: right-click an empty part of the desktop, choose Edit Widgets, search for NIO Mate and drag it to the desktop or Notification Center.
 
@@ -342,6 +342,8 @@ The development server forwards `/api` and `/data` to `http://localhost:17861`. 
 - **"Battery & range" starts with the results**: how far a full battery takes you, how many kWh it holds and how much is lost per day while parked. Temperature and season share one chart you can switch. For cars that swap, it says whether the current battery holds more or less than earlier ones. The standard range chart is left out when the kWh of a full battery are known. The average price per kWh and the number of fast and slow charges are no longer listed on this page.
 - **Service orders no longer say that a specialist is being found**: the details of a workshop visit, a car wash at home and similar orders had a "Hint" line with this message, even after the service was finished or cancelled. NIO does not update it as the service goes on, so the line is gone. The "Status" column shows the progress.
 - **A month that cannot be read no longer hides the older ones**: when earlier records were imported and the report or the trips of one month were turned down, no older month was read, so "Distance driven" could stop a few months back. Now only what was turned down is skipped and tried again the next day, and the other months are imported as usual. There is nothing to do after the update; it starts within a day. This came from an ONVO owner whose car was delivered in August and who had no distance for August and September; it has not been confirmed with that account yet.
+- **Mac app: the desktop widget comes in small and medium**: right-click the widget to choose. Medium puts the figures on the left and the car on the right, like the medium system widget. Small is still the default, and your choice is remembered. Several cars at once always take the medium size.
+- **Mac app: the right-click menu of the menu bar icon is fully translated**: on a Mac set to Chinese, "Show Panel", "Hide Panel" and "Quit" were still in English, and two other menu items showed a stray note.
 
 ### v2.19.0
 

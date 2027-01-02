@@ -42,7 +42,7 @@
     radioOpen: function () { void action("radio-open"); },
     widgetSize: function (width, height) { void action("widget-size", [width, height]); },
     widgetDrag: function () { void action("widget-drag"); },
-    widgetMenu: function (choices) { void action("widget-menu", choices); },
+    widgetMenu: function (shows, sizes) { void action("widget-menu", [shows, sizes || []]); },
     widgetShow: function (id) { void action("widget-show", id); },
     onRefresh: function (cb) {
       refreshListeners.add(cb);
