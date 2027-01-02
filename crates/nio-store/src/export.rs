@@ -284,7 +284,10 @@ static PLACE_COLUMNS: [Column; 9] = [
     ("纬度", "WGS-84"),
     ("经度", "WGS-84"),
     ("半径（米）", ""),
-    ("电价（元/kWh）", "没有分时电价时用它"),
+    (
+        "电价（元/kWh）",
+        "没有分时电价时用它；没有填时是空的，免费是 0",
+    ),
     ("每分钟（元）", ""),
     ("每次（元）", ""),
     ("分时电价", "从哪天起、哪些日子、几点到几点、每度多少元"),
@@ -895,7 +898,10 @@ impl Store {
                         fence.lat.into(),
                         fence.lng.into(),
                         fence.radius_m.into(),
-                        fence.cost_per_kwh.into(),
+                        // Without a price the cell stays empty, 0 is for free.
+                        (fence.free || fence.cost_per_kwh > 0.0)
+                            .then_some(fence.cost_per_kwh)
+                            .into(),
                         fence.cost_per_minute.into(),
                         fence.session_fee.into(),
                         tariff_text(&fence.tariffs).into(),

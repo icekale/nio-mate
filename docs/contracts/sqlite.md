@@ -412,6 +412,7 @@ ID 规则：
 - 围栏计费 `calculateGeofenceCost(energyKwh, durationMin, fence)`：**加性**公式
   `round2(max(0, energyKwh) * cost_per_kwh + max(0, durationMin) * cost_per_minute + session_fee)`；
   `energyKwh` / `durationMin` 为 NULL 或非有限值按 0 处理，费率非有限按 0，结果 `Math.round(x * 100) / 100`。`session_fee` 每次会话加一次。示例：10 kWh、30 min、`cost_per_kwh=1.2`、`cost_per_minute=0.5`、`session_fee=2` → `12 + 15 + 2 = 29`。
+- 没有价格的围栏不知道花费（2027-01-02 起）：三项费率都不大于 0、没有标记 `free`，也没有在补能开始那天已经生效的分时电价时，`geofence_cost` 为 NULL。标记了 `free` 时是 0；填了任何价格，保存时去掉 `free`。
 - 生效费用优先级：`manual_cost !== null` → `cost = manual_cost`, `cost_source = "manual"`；否则 `order_cost !== null` → `order`；否则 `geofence_cost !== null` → `geofence`；否则 `cost = NULL`, `cost_source = "none"`。`0` 是非空值，会优先于低优先级来源。
 - `recomputeEnergyCosts(scope)` 遍历该作用域全部 `energy_sessions`，按各自 `lat` / `lng` 重新匹配围栏，重算 `geofence_cost` 与生效费用，写回 `geofence_id`、`geofence_name`、`geofence_cost`、`cost`、`cost_source`、`updated_at`；`manual_cost`、`order_cost`、`notes` 等保留。触发点：围栏创建 / 更新 / 删除、位置同步 `touched`、换电订单同步 `upserted > 0`、`syncSwapOrdersFromDb` 有 upsert、`ensureEnergyBackfilled` 成功标记或有写入。
 - 手动覆写 `overrideEnergyCost(scope, id, { cost, notes? })`：`cost` 必须是 `null` 或有限数字且 `0 <= cost <= 1e9`，否则抛出 `"费用必须是非负数字"`；`notes` 省略时保留原值，`null` 清空，字符串 trim 后 `<= 500` 字符（空串存 NULL），否则抛出 `"备注过长"`。写入 `manual_cost`、`notes` 并重新匹配围栏 / 计算 `geofence_cost` 与生效费用；`manual_cost = null` 时回落到 `order > geofence > none`。手动费用与备注在位置重同步（保留既有 `manual_cost` / `notes` / `created_at`）和临时换电→订单合并中延续，不会被 `recomputeEnergyCosts` 清除。
@@ -469,6 +470,7 @@ ID 规则：
 | 5 | `parking` | TEXT | 可空 | 停车规则 JSON；NULL 表示不计停车费 |
 | 6 | `updated_at` | INTEGER | NOT NULL | 更新时间，毫秒 |
 | 7 | `notify` | INTEGER | NOT NULL，默认 0 | 1 表示车辆到达或离开时提醒；旧库打开时自动补上该列 |
+| 8 | `free` | INTEGER | NOT NULL，默认 0 | 1 表示在这里充电免费。2027-01-02 新增，旧库打开时自动补上，同时把没有价格的围栏里记成 0 的费用改为 NULL，见 [ADR 0063](../adr/0063-geofences-page.md) |
 
 `tariffs` 每项为 `{ from?: "YYYY-MM-DD", costPerKwh, periods: [{ days: "all" | "weekday" | "weekend", start: "HH:MM", end: "HH:MM", costPerKwh }] }`。最多 50 版，每版最多 24 个时段，生效日期不能重复。
 

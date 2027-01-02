@@ -219,6 +219,8 @@ impl Store {
         if let Some(at) = left_at {
             self.mark_left(profile, vehicle_id, at)?;
         }
+        // The backup may be from before geofences could be marked as free.
+        crate::energy::forget_unpriced_costs(&tx)?;
         tx.commit()?;
         if let Some(tx) = kept_tx {
             tx.commit()?;

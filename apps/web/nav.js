@@ -21,7 +21,7 @@ export const navGroups = [
 ];
 
 /* 由 modules/ 提供的页面，其余是 React 页面 */
-export const modulePages = ['updates', 'drives', 'geofences', 'energy', 'settings'];
+export const modulePages = ['updates', 'drives', 'energy', 'settings'];
 
 export const groupOf = page => navGroups.find(group => group.pages.includes(page));
 

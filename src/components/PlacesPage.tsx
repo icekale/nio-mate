@@ -13,6 +13,7 @@ import { fetchOrderCars, ordersOfCar } from "../lib/order-cars";
 import { fetchChangeData } from "../lib/storage";
 import type { TrackMap } from "../lib/tracks";
 import { shanghaiToday } from "../lib/usage";
+import { GeofenceEditor } from "./GeofenceEditor";
 import { ParkingSpotCard } from "./ParkingSpotCard";
 import { PlacesMap, type Aim, type Lit } from "./PlacesMap";
 import { HourChart, LoadNote, useLoaded } from "./SimpleCharts";
@@ -36,7 +37,7 @@ async function load() {
   return { history, orders };
 }
 
-function PlaceFacts({ place, address, title }: { place: Place; address: string | undefined; title: string }) {
+function PlaceFacts({ place, address, title, onFence }: { place: Place; address: string | undefined; title: string; onFence: () => void }) {
   const loss = idlePerDay(place);
   return <div className="place-more">
     {address && address !== title && <p className="stat-note">{address}</p>}
@@ -47,12 +48,13 @@ function PlaceFacts({ place, address, title }: { place: Place; address: string |
       <div><dt>{t`最近`}</dt><dd>{fmtSwapDate(place.lastAt)}</dd></div>
     </dl>
     <p className="stat-note">{t`到达时间`}</p><HourChart hours={place.arrivals} label={t`到达时间`} />
-    {!place.name && <p className="stat-note">{t`在「地理围栏」中为它新建围栏，可以命名、计费和提醒。坐标 ${place.lat.toFixed(5)}, ${place.lng.toFixed(5)}`}</p>}
+    {!place.name && <div className="place-fence needs-operate"><button type="button" className="btn" onClick={onFence}>{t`设为围栏`}</button>
+      <small>{t`可以起名字、算充电和停车花费，到达和离开时提醒。`}</small></div>}
   </div>;
 }
 
 /** 地图和列表：在哪一边点，另一边跟着变 */
-function Explorer({ history, found, stamp }: { history: PlaceHistory; found: Record<number, string>; stamp: unknown }) {
+function Explorer({ history, found, stamp, onChanged }: { history: PlaceHistory; found: Record<number, string>; stamp: unknown; /** 加了围栏，要重新读 */ onChanged: () => void }) {
   const { places, routes } = history;
   const [tab, setTab] = useState<Tab>("places");
   const [sort, setSort] = useState<PlaceSort>("visits");
@@ -62,6 +64,8 @@ function Explorer({ history, found, stamp }: { history: PlaceHistory; found: Rec
   const usual = useMemo(() => usualPlaces(places), [places]);
   const [view, setView] = useState<"usual" | "all" | null>("usual");
   const [aim, setAim] = useState<Aim | null>(null);
+  /** 正在设为围栏的地点 */
+  const [fencing, setFencing] = useState<{ name: string; lat: number; lng: number } | null>(null);
   const box = useRef<HTMLDivElement>(null);
   const main = useMemo(() => mainRoutes(routes), [routes]);
   // 几年的轨迹有两兆多，多了行程才重新读，不跟着每分钟的刷新
@@ -153,7 +157,8 @@ function Explorer({ history, found, stamp }: { history: PlaceHistory; found: Rec
       <ol className="place-list">
         {tab === "places" ? rows.map(i => <li key={placeKey(places[i])} className={i === place ? "picked" : undefined}>
           <button type="button" aria-expanded={i === place} onClick={() => pick([placeKey(places[i])], "list")}><span>{names[i]}</span><small>{rowNote(places[i])}</small></button>
-          {i === place && <PlaceFacts place={places[i]} address={found[i]} title={names[i]} />}
+          {i === place && <PlaceFacts place={places[i]} address={found[i]} title={names[i]}
+            onFence={() => setFencing({ name: found[i] ? names[i].slice(0, 80) : "", lat: places[i].lat, lng: places[i].lng })} />}
         </li>) : rows.map(i => <li key={routeKeys(i).join()} className={i === route ? "picked" : undefined}>
           <button type="button" aria-pressed={i === route} onClick={() => pick(routeKeys(i), "list")}><span>{names[routes[i].from]} → {names[routes[i].to]}</span>
             <small>{t`${routes[i].count} 次 · 平均 ${routes[i].averageKm.toFixed(1)} km · ${routes[i].averageMinutes} 分钟`}</small></button>
@@ -163,11 +168,14 @@ function Explorer({ history, found, stamp }: { history: PlaceHistory; found: Rec
           {once ? t`收起 ${shown.once.length} ${word}` : t`还有 ${shown.once.length} ${word}`}</button></li>}
       </ol>
     </div>
+    {/* 围栏的中心可能移过，选中的地点跟着它 */}
+    {fencing && <GeofenceEditor fence={fencing} onSaved={({ lat, lng }) => { setPicked([`${lat},${lng}`]); onChanged(); }} onClose={() => setFencing(null)} />}
   </div>;
 }
 
 export function PlacesPage({ stamp }: { stamp: unknown }) {
-  const { data, error } = useLoaded(load, stamp);
+  const [version, setVersion] = useState(0);
+  const { data, error } = useLoaded(load, stamp, version);
   const [found, setFound] = useState<Record<number, string>>({});
   /** 这次打开页面后查过的；地图上没有地名的也算，不再重复查 */
   const [asked, setAsked] = useState<ReadonlySet<string>>(new Set());
@@ -213,7 +221,7 @@ export function PlacesPage({ stamp }: { stamp: unknown }) {
     {error && <LoadNote error={error} kept />}
     <section className="stat-chart">
       <header className="places-title"><h2>{t`我的足迹`}</h2>{places.length > 0 && <span className="stat-note">{t`停留过 ${places.length} 个地点`}</span>}</header>
-      {places.length > 0 ? <Explorer history={history} found={found} stamp={stamp} />
+      {places.length > 0 ? <Explorer history={history} found={found} stamp={stamp} onChanged={() => setVersion(value => value + 1)} />
         : <><ParkingSpotCard stamp={stamp} /><p className="empty-state">{t`记录到停车后，常去地点会显示在这里。`}</p></>}
       {waiting > 0 && <p className="stat-note" role="status">{t`正在从蔚来读取以前的路线，还有 ${waiting.toLocaleString(locale)} 段行程，地点会继续增加。`}</p>}
       {unnamed.length > 0 && <p className="stat-note">{say`${<button type="button" className="timeline-preset" disabled={searching} onClick={() => void search()}>

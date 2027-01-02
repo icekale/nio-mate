@@ -788,6 +788,91 @@ html.part { overflow: hidden; }
   .places-map-box .places-map { height: 100%; }
   .places-explorer .place-list { flex: 1; max-height: none; min-height: 0; }
 }
+/* 地理围栏：沿用地点与足迹的排法，编辑弹窗两个页面都能打开 */
+.fence-head { flex-wrap: wrap; }
+.fence-head > div { flex: 1; min-width: 0; }
+.fence-head p { margin: 2px 0 0; color: var(--muted); font-size: var(--size-text); }
+.fences .places-explorer { margin-top: 0; }
+@container (min-width: 820px) { .fences .places-explorer { grid-template: "map panel" 460px / minmax(0, 1fr) 360px; } }
+.place-list em { margin-left: 8px; padding: 1px 8px; border-radius: 99px; background: var(--blue-soft); color: var(--blue-strong, var(--blue)); font-size: var(--size-tiny); font-style: normal; font-weight: 500; white-space: nowrap; }
+.place-list > .picked em { background: var(--card-solid); }
+.place-more > .journey-actions { margin-top: 10px; }
+.place-fence { display: flex; flex-wrap: wrap; align-items: center; gap: 6px 12px; margin-top: 10px; }
+.place-fence small { flex: 1 1 180px; }
+.fence-notes { white-space: pre-wrap; overflow-wrap: anywhere; font-size: var(--size-text); }
+.leaflet-tooltip.fence-name { max-width: 178px; padding: 2px 8px; overflow: hidden; border: 0; border-radius: 6px; background: #fff; box-shadow: 0 1px 3px rgb(0 0 0 / 25%); color: #151929; font: 500 13px/20px var(--font); text-overflow: ellipsis; white-space: nowrap; }
+.leaflet-tooltip.fence-name::before { display: none; }
+.fence-months, .fence-months ul { margin: 0; padding: 0; list-style: none; }
+.fence-months { margin-top: 12px; border-top: 1px solid var(--stroke); }
+.fence-months > li { border-bottom: 1px solid var(--stroke); }
+.fence-months button { display: flex; align-items: center; gap: 10px; width: 100%; min-height: 44px; padding: 0 4px; border: 0; background: none; color: var(--text); font-size: var(--size-text); font-weight: 600; text-align: left; cursor: pointer; }
+:is(.fence-months button, .fence-form summary)::before { content: ""; flex: none; width: 6px; height: 6px; margin: 0 2px; border: solid currentColor; border-width: 0 1.5px 1.5px 0; transform: rotate(-45deg); }
+:is(.fence-months button[aria-expanded=true], .fence-form details[open] > summary)::before { transform: rotate(45deg); }
+.fence-months button span:last-child { margin-left: auto; }
+.fence-months ul { padding: 0 4px 8px 24px; }
+.fence-months ul li { display: grid; grid-template-columns: minmax(0, 1.3fr) minmax(0, 1.5fr) 130px 72px; gap: 2px 16px; padding: 7px 0; font-size: var(--size-text); }
+.fence-months ul li + li { border-top: 1px solid var(--stroke); }
+.fence-months li b { font-weight: 500; overflow-wrap: anywhere; }
+.fence-months :is(.when, .long) { color: var(--muted); }
+.fence-months .cost { text-align: right; }
+.fence-months :is(.when, .long, .cost, button span:last-child) { font-variant-numeric: tabular-nums; }
+@container (max-width: 620px) {
+  .fence-months ul { padding-left: 4px; }
+  .fence-months ul li { grid-template-columns: minmax(0, 1fr) auto; }
+  .fence-months .cost { grid-area: 1 / 2; }
+  .fence-months .when { grid-area: 2 / 1; font-size: var(--size-small); }
+  .fence-months .long { grid-area: 2 / 2; font-size: var(--size-small); text-align: right; }
+}
+.fence-dialog { width: min(580px, calc(100vw - 32px)); max-width: none; max-height: calc(100dvh - 32px); padding: 0; border: 0; border-radius: var(--radius-dialog); color: var(--text); background: var(--card-solid); box-shadow: var(--shadow); font-size: var(--size-text); line-height: 1.5; overflow: hidden; }
+.fence-dialog::backdrop { background: var(--veil); }
+.fence-dialog > form { display: flex; flex-direction: column; max-height: calc(100dvh - 32px); }
+.fence-dialog header { display: flex; align-items: center; justify-content: space-between; padding: 12px 20px 8px; }
+.fence-dialog header .btn { margin-right: -10px; padding-inline: 10px; }
+.fence-dialog h2 { margin: 0; font-size: 18px; }
+.fence-dialog footer { display: flex; flex-wrap: wrap; justify-content: flex-end; gap: 8px; padding: 12px 20px; border-top: 1px solid var(--stroke); }
+.fence-dialog footer .problem { flex: 1 0 100%; margin: 0; }
+.fence-form { flex: 1; min-height: 0; padding: 0 20px 16px; overflow-y: auto; overscroll-behavior: contain; }
+.fence-form .stat-note { margin: 6px 0 12px; }
+.fence-pick { position: relative; height: 220px; border-radius: var(--radius-block); background: #f2f0ea; overflow: hidden; }
+.fence-pick .places-map { height: 100%; margin: 0; }
+.fence-pick > i, .fence-ring { position: absolute; z-index: 450; top: 50%; left: 50%; border-radius: 50%; transform: translate(-50%, -50%); pointer-events: none; }
+.fence-pick > i { width: 8px; height: 8px; box-sizing: content-box; border: 3px solid #fff; background: #2563eb; box-shadow: 0 1px 4px rgb(0 0 0 / 45%); }
+.fence-ring { border: 2px solid #2563eb; background: rgb(37 99 235 / 14%); }
+.fence-grid { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 12px; }
+.fence-grid > * { display: grid; gap: 5px; align-content: start; font-size: var(--size-small); color: var(--text-2); }
+.fence-grid .wide { grid-column: 1 / -1; }
+.fence-grid p { margin: 0; padding-top: 6px; color: var(--muted); }
+.fence-grid small { color: var(--muted); line-height: 1.45; }
+.fence-form :is(input:not([type=checkbox]), select, textarea) { width: 100%; min-width: 0; }
+.fence-form .setting-row { border-top: 1px solid var(--stroke); }
+.fence-grid + .setting-row { margin-top: 14px; }
+.fence-form .setting-row + .setting-row { margin-top: 0; }
+.fence-form details { border-top: 1px solid var(--stroke); }
+.fence-form summary { display: flex; align-items: center; gap: 9px; min-height: 44px; padding: 6px 0; list-style: none; cursor: pointer; }
+.fence-form summary b { flex: none; font-weight: 500; }
+.fence-form summary span { margin-left: auto; min-width: 0; color: var(--muted); font-size: var(--size-small); line-height: 1.4; text-align: right; overflow-wrap: anywhere; }
+.fence-form summary .set { color: var(--blue-strong, var(--blue)); }
+.fence-form details[open] > summary span { visibility: hidden; }
+.fence-form details > div { padding: 2px 0 16px 15px; }
+.fence-form details .stat-note:first-child { margin-top: 0; }
+.fence-form details .stat-note:last-child { margin-bottom: 0; }
+.fence-tariff { display: grid; gap: 10px; min-width: 0; margin: 0 0 12px; padding: 12px; border: 1px solid var(--stroke); border-radius: var(--radius-block); }
+.fence-period { display: grid; grid-template-columns: 1.1fr 1fr 1fr 1fr auto; gap: 8px; }
+.fence-period .btn { padding-inline: 6px; }
+.fence-kinds { display: flex; gap: 2px; margin-bottom: 12px; padding: 3px; border-radius: var(--radius-block); background: var(--surface); }
+.fence-kinds button { flex: 1; min-height: calc(var(--control-height) - 4px); padding: 0 8px; border: 0; border-radius: 7px; background: none; color: var(--muted); font-size: var(--size-text); cursor: pointer; }
+.fence-kinds button[aria-pressed=true] { background: var(--card-solid); color: var(--text); font-weight: 600; box-shadow: 0 1px 2px rgb(13 25 42 / 14%); }
+@media (max-width: 560px) {
+  .fence-head :is(p, .refresh-list) { display: none; }
+  .fence-dialog { width: 100vw; margin: auto 0 0; border-radius: var(--radius-dialog) var(--radius-dialog) 0 0; }
+  .fence-dialog > form { max-height: calc(100dvh - 24px); }
+  .fence-dialog { max-height: calc(100dvh - 24px); }
+  .fence-dialog :is(header, footer), .fence-form { padding-inline: 16px; }
+  .fence-dialog footer { padding-bottom: max(12px, env(safe-area-inset-bottom)); }
+  .fence-dialog footer .btn { flex: 1; }
+  .fence-period { grid-template-columns: 1fr 1fr; }
+  .fence-period select { grid-column: 1 / -1; }
+}
 /* 加电地图：沿用地点与足迹的排法 */
 .places-explorer.stations { margin-top: 0; }
 .stations .stat-legend { flex-wrap: wrap; }

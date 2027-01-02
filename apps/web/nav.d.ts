@@ -1,7 +1,7 @@
 import type { Level } from "./access.js";
 
-export type ModulePageId = "updates" | "drives" | "geofences" | "energy" | "settings";
-export type Section = "companion" | "dispatch" | "details" | "trips" | "timeline" | "places" | "journeys" | "camping" | "orders" | "stations" | "swaps" | "battery"
+export type ModulePageId = "updates" | "drives" | "energy" | "settings";
+export type Section = "companion" | "dispatch" | "details" | "trips" | "timeline" | "places" | "geofences" | "journeys" | "camping" | "orders" | "stations" | "swaps" | "battery"
   | "stats" | "trends" | "achievements" | "checkin" | "tasks" | "stock" | "sync" | "account" | "app";
 /** `details` 是概览页里展开的「全部车况」，不是单独的页面 */
 export type PageId = "home" | Exclude<Section, "details"> | ModulePageId;
