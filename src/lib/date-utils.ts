@@ -13,11 +13,11 @@ export function localDayKey(ts = Date.now()): string {
   return `${y}-${m}-${day}`;
 }
 
-/** 不是今年的写上年份 */
-export function dayLabel(key: string): string {
+/** 和 `known` 不是同一年的写上年份；`known` 是前面已经写明的年份，没有就是今年 */
+export function dayLabel(key: string, known = new Date().getFullYear()): string {
   const [y, m, d] = key.split("-").map(Number);
   return new Date(y, m - 1, d).toLocaleDateString(locale, {
-    ...(y === new Date().getFullYear() ? {} : { year: "numeric" }),
+    ...(y === known ? {} : { year: "numeric" }),
     month: "long",
     day: "numeric",
     weekday: "short",

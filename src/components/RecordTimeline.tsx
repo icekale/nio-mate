@@ -6,6 +6,7 @@ import { localDayKey } from "../lib/date-utils";
 import { shiftDay, spanBuckets, type Span } from "../lib/statistics";
 import { fmtDurationFromMin, kindLabel, type TimelineData, type TimelineFilter, type TimelineKind } from "../lib/timeline";
 import { dayRows, driveTags, itemsByDay, itemsWithin, totalsOf, unlistedWithin, type Totals } from "../lib/timeline-days";
+import { keepTimelineView, readTimelineView } from "../lib/timeline-view";
 import { lastDays } from "../lib/usage";
 import { ColumnChart, type Series } from "./ColumnChart";
 import { ImportCard } from "./ImportCard";
@@ -39,17 +40,19 @@ export function RecordTimeline({ items, unlistedKm }: TimelineData) {
   // 看老伙伴时停在它最后一条记录那天
   const today = localDayKey(clock());
   const past = lookingBack();
-  const [kind, setKind] = useState<TimelineFilter>("all");
-  const [picked, setPicked] = useState<string | null>(null);
-  const [dates, setDates] = useState<Span>(() => lastDays(30, today));
+  const [kept] = useState(() => readTimelineView(past));
+  const [kind, setKind] = useState<TimelineFilter>(kept.kind);
+  const [picked, setPicked] = useState<string | null>(kept.range);
+  const [dates, setDates] = useState<Span>(() => kept.dates && kept.dates.last <= today ? kept.dates : lastDays(30, today));
   // 正在输入的日期可能还不完整，这时仍按上一次完整的算
   const [custom, setCustom] = useState(dates);
   /** 是否列出每条记录；单独收起或展开的几天记在 toggled */
-  const [listed, setListed] = useState(true);
+  const [listed, setListed] = useState(kept.listed);
   const [toggled, setToggled] = useState<Map<string, boolean>>(new Map());
   const [chosen, setChosen] = useState<string | null>(null);
   const [shown, setShown] = useState(ROWS_SHOWN);
   const [target, setTarget] = useState<string | null>(null);
+  useEffect(() => keepTimelineView({ kind, range: picked, dates: picked === "custom" ? custom : null, listed }, past), [kind, picked, custom, listed, past]);
 
   const oldest = [...unlistedKm.keys(), items.length ? localDayKey(items[items.length - 1].startAt) : today].reduce((a, b) => a < b ? a : b);
   // 最近 30 天没有记录时直接看全部
@@ -83,7 +86,7 @@ export function RecordTimeline({ items, unlistedKm }: TimelineData) {
     setTarget(null);
   }, [target]);
 
-  const view = (next: string) => { setPicked(next); setShown(ROWS_SHOWN); setToggled(new Map()); setChosen(null); };
+  const view = (next: string | null) => { setPicked(next); setShown(ROWS_SHOWN); setToggled(new Map()); setChosen(null); };
   const setDate = (side: keyof Span, value: string) => {
     const next = { ...dates, [side]: value };
     setDates(next);
@@ -142,7 +145,7 @@ export function RecordTimeline({ items, unlistedKm }: TimelineData) {
     <dl className="stat-tiles">{tiles.map(tile => <div key={tile.label}><dt>{tile.label}</dt><dd>{tile.value}</dd><dd className="stat-note">{tile.note}</dd></div>)}</dl>
     <div className="timeline-chips" role="group" aria-label={t`记录类型`}>
       {(["all", ...KINDS] as TimelineFilter[]).map(value => <button key={value} type="button" aria-pressed={kind === value}
-        className={"timeline-preset" + (kind === value ? " active" : "")} onClick={() => { setKind(value); view(range); }}>
+        className={"timeline-preset" + (kind === value ? " active" : "")} onClick={() => { setKind(value); view(picked); }}>
         {value !== "all" && <i className={`tl-key tl-${value}`} aria-hidden="true" />}{value === "all" ? t`全部` : kindLabel(value)} {counts[value]}</button>)}
     </div>
     {spans.length > 1 && values.some(value => value > 0) && <ColumnChart title={t`${UNITS[by]}${chart.title}‖图表标题`} labels={spans.map(row => row.label)} ticks={spans.map(row => row.tick)}
@@ -154,7 +157,7 @@ export function RecordTimeline({ items, unlistedKm }: TimelineData) {
     {visible.length > 0 && <div className="tl-legend"><h2>{t`每天的记录`}</h2>
       <ul className="stat-legend">{KINDS.map(value => <li key={value}><i className={`tl-key tl-${value}${value === "parked" ? " line" : ""}`} />{kindLabel(value)}</li>)}</ul>
       <button type="button" className="timeline-preset" aria-pressed={!listed} onClick={() => { setListed(!listed); setToggled(new Map()); setChosen(null); }}>{listed ? t`只看每天的汇总` : t`列出每条记录`}</button></div>}
-    {visible.map(row => <TimelineDay key={row.last} row={row} kind={kind} today={today} tags={tags} unlistedKm={unlistedKm.get(row.first)} open={isOpen(row.first)} chosen={chosen}
+    {visible.map((row, index) => <TimelineDay key={row.last} row={row} above={visible[index - 1]?.first} kind={kind} today={today} tags={tags} unlistedKm={unlistedKm.get(row.first)} open={isOpen(row.first)} chosen={chosen}
       onToggle={() => setToggled(new Map(toggled).set(row.first, !isOpen(row.first)))} onChoose={setChosen} />)}
     {rows.length > shown && <button type="button" className="timeline-preset timeline-more" onClick={() => setShown(shown + ROWS_SHOWN)}>{t`显示更早的`}</button>}
   </div>;

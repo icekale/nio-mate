@@ -479,7 +479,7 @@ html.part { overflow: hidden; }
 .workspace .tl-link:hover { text-decoration: underline; }
 .tl-tag { display: inline-block; margin-left: 8px; padding: 0 7px; border-radius: 99px; background: var(--amber-soft); color: var(--amber-text); font-size: var(--size-tiny); font-style: normal; font-weight: 500; line-height: 18px; white-space: nowrap; }
 .tl-idle { display: flex; flex-wrap: wrap; align-items: baseline; gap: 2px 14px; padding: 8px 4px; }
-.tl-idle h2 { margin: 0; font-size: var(--size-text); }
+.statistics .tl-idle h2 { font-size: var(--size-text); }
 /* 停车是细线，开车和补能是粗块 */
 .tl-strip { position: relative; display: block; height: 18px; margin-top: 4px; cursor: pointer; border-radius: 5px; background: linear-gradient(var(--stroke) 0 0) 25% 0 / 1px 100% no-repeat, linear-gradient(var(--stroke) 0 0) 50% 0 / 1px 100% no-repeat, linear-gradient(var(--stroke) 0 0) 75% 0 / 1px 100% no-repeat, var(--surface-2); touch-action: pan-y; }
 .tl-block { position: absolute; top: 2px; bottom: 2px; min-width: 4px; border-radius: 3px; background: var(--tl); transition: opacity .15s; }

@@ -1,3 +1,4 @@
+import { keep, readKept } from "./kept-view";
 import { monthEnd, type Span } from "./statistics";
 import { shiftMonth } from "./usage";
 
@@ -11,16 +12,9 @@ export interface StatsView { chosen: string; month: string | null; combined: boo
 const KEY = "nio-stats-view";
 const FIRST: StatsView = { chosen: YEAR, month: null, combined: false, dates: null };
 
-/** 切到别的页面再回来时，仍是上次选的。网页版换页会重新载入，所以记在这个标签页里，关掉就没有了。
- *  看老伙伴时（`alone`）分开记：它的「今天」停在最后一天，也不和现在的车合计 */
-export function readStatsView(alone = false): StatsView {
-  try {
-    return { ...FIRST, ...JSON.parse(sessionStorage.getItem(alone ? KEY + "-companion" : KEY) ?? "{}") as Partial<StatsView>, ...(alone && { combined: false }) };
-  } catch { return FIRST; }
-}
-export function keepStatsView(view: StatsView, alone = false): void {
-  try { sessionStorage.setItem(alone ? KEY + "-companion" : KEY, JSON.stringify(view)); } catch { /* 这次打开仍然生效 */ }
-}
+/** 老伙伴（`alone`）不和现在的车合计 */
+export const readStatsView = (alone = false): StatsView => ({ ...readKept(KEY, FIRST, alone), ...(alone && { combined: false }) });
+export const keepStatsView = (view: StatsView, alone = false) => keep(KEY, view, alone);
 
 /** 用车日历总是十二个整月：到 `last` 那个月为止的一年，或选的年份；点开的月份不在里面时看它那一年 */
 export function calendarSpan(year: string | null, last: string, month: string | null): Span {
