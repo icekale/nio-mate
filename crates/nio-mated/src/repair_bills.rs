@@ -194,7 +194,7 @@ mod tests {
             .all(|number| of(number).cost.is_none()));
         let mut asked = nio.1.lock().unwrap().clone();
         asked.retain(|path| {
-            !["vehicle", "/bill/", "/order/service/"]
+            !["vehicle", "/bill/", "/order/service/", "/equity/"]
                 .iter()
                 .any(|other| path.contains(other))
         });

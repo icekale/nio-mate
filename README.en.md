@@ -46,7 +46,7 @@ NIO Mate signs in to your own NIO, ONVO or Firefly account, reads the vehicle st
 - **Charging and swaps**: battery level before and after each swap and the price per kWh, how many free swaps were used, how many are left and how much they saved, a swap map, how many batteries a swap station has right now, charging curves and the expected time to full, as well as service orders and maintenance costs. Earlier charging is estimated from the battery levels of your trips, and its cost can be estimated if it took place in a geofence with an electricity price.
 - **Battery**: how the energy the battery holds when full changes by month and distance, how much it loses per day while parked, real range and how it differs between seasons, energy use at different speeds, and charging habits. For cars that have swapped batteries, distance and energy use are calculated for each battery separately.
 - **Statistics**: distance, energy use and costs for the last 12 months, the last 30 days, the last 7 days or by year, compared with a year earlier. Click a bar to see each day of that month. Also how far you typically drive in one trip and what that makes per year. Battery rent is read from NIO bills automatically and counted as a cost together with insurance, and the petrol money saved compared with a petrol car is calculated too. There are also driving habits, assisted driving, trends, a driving calendar, comparisons with the same period, a year in review, achievements and posters.
-- **Notifications**: low battery, car not locked, charging finished, abnormal tyre pressure, vehicle warnings, arriving at or leaving a geofence, parked for too long, low 12 V battery, insurance about to expire and more. Each type can be turned off on its own, and you can set quiet hours.
+- **Notifications**: low battery, car not locked, charging finished, abnormal tyre pressure, vehicle warnings, arriving at or leaving a geofence, parked for too long, low 12 V battery, free swaps or insurance about to expire and more. Each type can be turned off on its own, and you can set quiet hours.
 - **Rewards**: check-in calendar, daily points check-in, task progress, and stock alerts for swap vouchers and driving service vouchers. Making up missed check-ins, collecting rewards and opening mystery boxes automatically are off by default.
 - **Integrations**: connect to Home Assistant, directly or over MQTT. Entities for battery level, doors and windows, charging, position and more appear automatically, and there is a card for your dashboards. Notifications and the monthly driving report can also be pushed to Telegram, Feishu, WeCom, DingTalk or your own webhook. With "AI access" turned on, AI apps that support MCP can read your records, so you can ask in plain words.
 
@@ -332,6 +332,10 @@ The development server forwards `/api` and `/data` to `http://localhost:17861`. 
 - The app logo and the illustrations on the sign-in page were drawn by this project.
 
 ## Changelog
+
+### Unreleased
+
+- **A notification before free battery swaps expire**: if some of the free swaps for the month or year are unused, you are told once, 3 days before they expire, how many are left and on which day they end. It is sent after 9:00 Beijing time, or once the quiet hours are over. The number comes from "My benefits" (我的权益) in the NIO app and is read again before sending; if that fails, nothing is sent. Unlimited swaps are left out. It shares the "Free battery swaps" switch under "Notifications" with the one for long trips. Only for NIO accounts; 4 or 6 swaps a month have not been tried with a real account yet.
 
 ### v2.18.1
 

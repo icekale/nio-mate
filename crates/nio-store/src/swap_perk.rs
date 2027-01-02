@@ -5,11 +5,13 @@ use nio_core::{local_day_key, SHANGHAI_OFFSET_MS};
 use rusqlite::params;
 use serde::{Deserialize, Serialize};
 
+use crate::fixed_costs::day_number;
 use crate::swap_archive::Swap;
 use crate::{Result, Store};
 
 const NIO_DOCUMENT: &str = "nio_perk";
 const REMINDER: &str = "swap_perk_reminder";
+const ENDING: &str = "swap_perks_ending";
 
 /// The same as NIO counts it. Charging takes from it as well.
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
@@ -58,6 +60,42 @@ pub struct PerkReminder {
     pub told: bool,
     /// When the orders were asked for, to count the latest swap as well.
     pub asked_at: i64,
+}
+
+/// Free swaps that are left in the current period and are lost when it ends.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+pub struct EndingPerk {
+    /// In NIO's words, such as `免费换电`.
+    pub name: String,
+    pub left: i64,
+    /// Last day of the period, `YYYY-MM-DD`.
+    pub last: String,
+}
+
+#[derive(Debug, Clone, Default, PartialEq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase", default)]
+pub struct EndingPerks {
+    /// When these numbers were read, and when NIO was last asked: it may have refused.
+    pub at: i64,
+    pub asked_at: i64,
+    /// Whether they are to be read again before the owner is told.
+    pub again: bool,
+    pub perks: Vec<EndingPerk>,
+    /// The [`EndingPerk::id`] of those the owner was told about.
+    pub told: Vec<String>,
+}
+
+impl EndingPerk {
+    /// The same name comes back with the next period. Begins with the last day.
+    pub fn id(&self) -> String {
+        format!("{} {}", self.last, self.name)
+    }
+
+    /// 0 on the last day, negative after it.
+    pub fn days_left(&self, now: i64) -> Option<i64> {
+        let today = day_number(&local_day_key(now, SHANGHAI_OFFSET_MS))?;
+        Some(day_number(&self.last)? - today)
+    }
 }
 
 /// Whether the benefit with a number was used. Those are the ones that the order list marks; for the
@@ -159,6 +197,24 @@ impl Store {
     ) -> Result<()> {
         let value = serde_json::to_value(reminder).unwrap_or_default();
         self.write_document(profile, vehicle_id, REMINDER, Some(&value), now)
+    }
+
+    pub fn ending_perks(&self, profile: &str, vehicle_id: &str) -> Result<EndingPerks> {
+        let saved = self.read_document(profile, vehicle_id, ENDING)?;
+        Ok(saved
+            .and_then(|value| serde_json::from_value(value).ok())
+            .unwrap_or_default())
+    }
+
+    pub fn save_ending_perks(
+        &self,
+        profile: &str,
+        vehicle_id: &str,
+        perks: &EndingPerks,
+        now: i64,
+    ) -> Result<()> {
+        let value = serde_json::to_value(perks).unwrap_or_default();
+        self.write_document(profile, vehicle_id, ENDING, Some(&value), now)
     }
 
     /// When the orders of the account were last read.

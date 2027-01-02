@@ -37,6 +37,8 @@ pub fn gateway_route_methods(path: &str) -> Option<&'static [&'static str]> {
         | "/moat/1100461/api/1/vehicle/tele/achievement/detail"
         | "/moat/1100461/api/2/rvs/vehicle/smart_driving_mileage/query_statistic"
         | "/moat/1100461/api/2/rvs/vehicle/smart_driving_mileage/query_last_range"
+        // The benefits of a car as 「我的权益」 lists them. The same service also hands them on to others.
+        | "/moat/2001257/n/a/equity/center/getCardEquityList"
         // ONVO's benefit tasks and its scratch card of the day.
         | "/onvo/moat/2001251/n/a/csd-task/v2/in_progress/page"
         | "/onvo/moat/2001251/n/a/csd-task/v2/finished/page"
@@ -501,6 +503,14 @@ mod tests {
         };
         assert!(benefits("service/v3/init").is_some());
         assert!(benefits("service/v3/cancel").is_none());
+        let benefits = |path: &str, method: &str| {
+            let url = format!("{GATEWAY_ORIGIN}/moat/2001257/n/a/equity/{path}?vehicleId=1");
+            allowed_route(&Url::parse(&url).unwrap(), method)
+        };
+        let list = "center/getCardEquityList";
+        assert_eq!(benefits(list, "GET"), Some(RouteKind::Gateway));
+        assert_eq!(benefits(list, "POST"), None);
+        assert_eq!(benefits("transfer/apply_v2", "GET"), None);
     }
 
     #[test]

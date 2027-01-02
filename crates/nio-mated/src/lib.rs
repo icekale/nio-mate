@@ -11,6 +11,7 @@ pub mod change;
 pub mod checkin;
 pub mod client;
 pub mod device_profile;
+mod expiring_swaps;
 pub mod fetch;
 pub mod fetch_log;
 mod firefly_welfare;

@@ -1430,6 +1430,7 @@ async fn run_trip_scheduler(config: DaemonConfig, state: Arc<AppState>, cancel: 
                     }
                     crate::assisted_driving::remind(&store, &keeper, car, &dir, &options, now);
                     crate::care_alerts::remind(&store, &keeper, car, &dir, &options, now);
+                    crate::expiring_swaps::remind(&store, &keeper, car, &dir, &options, now);
                 }
             }
             let next_at = now_ms()
