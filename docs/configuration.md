@@ -304,7 +304,7 @@ Mac 版只回答这台 Mac，要接入 Home Assistant 请用下面的 MQTT，插
 | `fetch-log.json` | 运行日志（最多 500 条，重启后保留） |
 | `card-layout.json` | 卡片排序与隐藏状态 |
 | `power.json` | 家充桩快照与按月的每日电量。来自 HAR 导入，程序不能自行重签家充请求 |
-| `journey-history.json` | 最近行程起终点，供每日路径合并 |
+| `journey-history.json` | 最近行程起终点；「每日行驶路径」改读行程记录后，页面不再使用 |
 | `daily-history.json` | 按天记下的当日里程 |
 
 ### 采样说明

@@ -10,7 +10,7 @@ import { knownPlaceName } from "./lib/geocode-cache";
 import { askRewardsOf, fetchBrand, fetchRewardAccounts, keepRewardsAccount, readRewardsAccount, workspaceKey } from "./lib/local-api";
 import {
   fetchCheckinData, fetchDailyData, fetchJourneyData,
-  fetchJourneyHistory, fetchPowerData, fetchServerHistory, fetchVehicleData,
+  fetchPowerData, fetchVehicleData,
   loadChangeFetchMeta, loadCheckinFetchMeta, loadFetchMeta, triggerServerFetch,
   triggerServerFetchCheckin, triggerServerFetchVehicle,
 } from "./lib/storage";
@@ -37,7 +37,6 @@ const CompanionView = part(() => import("./components/CompanionPage").then(m => 
 const DispatchView = part(() => import("./components/DispatchPage").then(m => m.DispatchPage));
 const Actions = part(() => import("./components/VehicleHero").then(m => m.Actions));
 const Details = part(() => import("./components/DetailCards").then(m => m.DetailCards));
-const Trips = part(() => import("./components/DailyPathMap").then(m => m.DailyPathMap));
 const Tracks = part(() => import("./components/TracksMap").then(m => m.TracksMap));
 const Orders = part(() => import("./components/SwapHistory").then(m => m.SwapHistory));
 const Stations = part(() => import("./components/StationsPage").then(m => m.StationsPage));
@@ -57,7 +56,7 @@ const Tasks = part(() => import("./components/TaskPanel").then(m => m.TaskPanel)
 
 /** 每个页面用到的部件，和数据同时下载 */
 const parts: Record<Section, { ready: () => Promise<void> }[]> = {
-  companion: [CompanionView], dispatch: [DispatchView], details: [Actions, Details, Cards], trips: [Tracks, Trips], timeline: [], places: [Places], geofences: [Geofences], journeys: [Journeys], camping: [Camping],
+  companion: [CompanionView], dispatch: [DispatchView], details: [Actions, Details, Cards], trips: [Tracks], timeline: [], places: [Places], geofences: [Geofences], journeys: [Journeys], camping: [Camping],
   orders: [Orders, Maintenance], stations: [Stations], swaps: [Swaps], battery: [Battery], stats: [Statistics], trends: [Trends],
   achievements: [Achievements], checkin: [Checkin], tasks: [Tasks], stock: [Stock], sync: [Settings], account: [Account],
   app: [AppUpdate],
@@ -98,12 +97,10 @@ async function readSection(section: Section) {
   // 没有权限的内容不去问服务器
   const all = may("all");
   const cars = section === "orders" ? await fetchOrderCars() : [];
-  const [vehicle, meta, history, journey, journeys, daily, power, orders, orderMeta, points, pointsMeta, stock, checkinHistory, timeline, stats, car, drives, maintenance, log] = await Promise.all([
+  const [vehicle, meta, journey, daily, power, orders, orderMeta, points, pointsMeta, stock, checkinHistory, timeline, stats, car, drives, maintenance, log] = await Promise.all([
     details || trips ? fetchVehicleData() : null,
     details || sync ? loadFetchMeta() : null,
-    trips ? fetchServerHistory() : null,
     details && all ? fetchJourneyData() : null,
-    trips ? fetchJourneyHistory() : [],
     details && all ? fetchDailyData() : null,
     details && all ? fetchPowerData() : null,
     section === "orders" ? fetchOrders(cars) : null,
@@ -121,7 +118,7 @@ async function readSection(section: Section) {
     sync && may("admin") ? fetchRuntimeLog(true) : null,
   ]);
   const recorded = recordedTrips(drives, vehicle?.data?.status?.exterior_status?.mileage);
-  return { began, cars, accounts, expired, account, rewardsBrand, vehicle, meta, history, journeys,
+  return { began, cars, accounts, expired, account, rewardsBrand, vehicle, meta,
     // 填写了接口时以蔚来的数据为准，读取失败也显示原因
     journey: journey?.journey || journey?.error ? journey : recorded.journey,
     daily: daily ?? recorded.daily,
@@ -278,8 +275,7 @@ export function Workspace({ section, navigate, revision, settingsPart = null, on
     </> : <p className="empty-state">{data.meta?.error || t`还没有这辆车的采样，请刷新车况。`}</p>)}
     {section === "companion" && data && <CompanionView stamp={data} />}
     {section === "dispatch" && data && <DispatchView stamp={data} />}
-    {section === "trips" && data && <Tracks stamp={data} />}
-    {section === "trips" && data && <Trips history={data.history ?? []} journeys={data.journeys} current={current} />}
+    {section === "trips" && data && <Tracks stamp={data} current={current} />}
     {section === "timeline" && data?.timeline && <RecordTimeline {...data.timeline} />}
     {section === "stats" && data?.stats && <Statistics vehicles={data.stats} began={data.began} reload={load} onDrives={() => navigate("drives")} />}
     {section === "journeys" && data && <Journeys stamp={data} />}

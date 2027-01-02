@@ -15,7 +15,7 @@ import type { SyncTarget } from "./Workspace";
 import "./workspace.css";
 import type { ChangeResponse } from "./lib/change";
 import type { CheckinData } from "./lib/checkin";
-import type { DailyFile, JourneyFile, JourneyHistoryItem } from "./lib/trip";
+import type { DailyFile, JourneyFile } from "./lib/trip";
 import type { PowerFile } from "./lib/power";
 import { knownPlaceName } from "./lib/geocode-cache";
 import { fetchBrand } from "./lib/local-api";
@@ -40,17 +40,13 @@ import {
   fetchCheckinData,
   fetchDailyData,
   fetchJourneyData,
-  fetchJourneyHistory,
   fetchPowerData,
-  fetchServerHistory,
   triggerServerFetch,
   triggerServerFetchChange,
   triggerServerFetchCheckin,
   triggerServerFetchVehicle,
   fetchVehicleData,
-  loadHistory,
   peekVehicleSignals,
-  saveHistory,
   type FetchMeta,
 } from "./lib/storage";
 import {
@@ -67,14 +63,11 @@ import {
   fmtTime,
   isUsableVehicleResponse,
   isValidGps,
-  resolveVehicleHistory,
-  snapshotFromResponse,
   type VehicleResponse,
-  type VehicleSnapshot,
 } from "./lib/vehicle";
 
-const DailyPathMap = lazy(() =>
-  import("./components/DailyPathMap").then((m) => ({ default: m.DailyPathMap })),
+const TracksMap = lazy(() =>
+  import("./components/TracksMap").then((m) => ({ default: m.TracksMap })),
 );
 
 const VISIBILITY_API_MIN_MS = 5 * 60 * 1000;
@@ -103,7 +96,6 @@ function updateVehiclePollInterval(
 
 export default function App() {
   const [data, setData] = useState<VehicleResponse | null>(null);
-  const [history, setHistory] = useState<VehicleSnapshot[]>(() => loadHistory());
   const [loadingTarget, setLoadingTarget] = useState<SyncTarget | null>(null);
   const [errorVehicle, setErrorVehicle] = useState<string | null>(null);
   const [vehicleMeta, setVehicleMeta] = useState<FetchMeta | null>(null);
@@ -113,7 +105,6 @@ export default function App() {
   const [checkinData, setCheckinData] = useState<CheckinData | null>(null);
   const [journeyData, setJourneyData] = useState<JourneyFile | null>(null);
   const [dailyData, setDailyData] = useState<DailyFile | null>(null);
-  const [journeyHistory, setJourneyHistory] = useState<JourneyHistoryItem[]>([]);
   const [powerData, setPowerData] = useState<PowerFile | null>(null);
   const [checkinMeta, setCheckinMeta] = useState<FetchMeta | null>(null);
   const [uiLook, setUiLook] = useState<UiLook>(() => readUiLook());
@@ -230,26 +221,21 @@ export default function App() {
 
     const [
       vehicleResult,
-      serverHistory,
       meta,
       checkin,
       checkinMetaResult,
       journey,
       daily,
-      journeys,
       powerFile,
     ] = await Promise.all([
       fetchVehicleData(),
-      fetchServerHistory(),
       loadFetchMeta(),
       skipCheckin ? Promise.resolve(null) : fetchCheckinData(),
       skipCheckin ? Promise.resolve(null) : loadCheckinFetchMeta(),
       fetchJourneyData(),
       fetchDailyData(),
-      fetchJourneyHistory(),
       fetchPowerData(),
     ]);
-    setJourneyHistory(journeys);
     setPowerData(powerFile);
 
     setVehicleMeta(meta);
@@ -285,17 +271,6 @@ export default function App() {
         setVehiclePollConfigured,
         fotaStatus,
       );
-    }
-
-    const snap = snapshotFromResponse(payload);
-    const { history: nextHistory, persistLocal } = resolveVehicleHistory(
-      serverHistory,
-      loadHistory(),
-      snap,
-    );
-    setHistory(nextHistory);
-    if (persistLocal) {
-      saveHistory(nextHistory);
     }
 
     const pos = status?.position_status;
@@ -692,9 +667,8 @@ export default function App() {
       />
 
       <Suspense fallback={<section className="panel muted">{t`地图加载中…`}</section>}>
-        <DailyPathMap
-          history={history}
-          journeys={journeyHistory}
+        <TracksMap
+          stamp={data}
           current={{
             lat: currentWgs.lat,
             lng: currentWgs.lng,

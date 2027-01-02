@@ -7,18 +7,14 @@ import "leaflet/dist/leaflet.css";
 import markerIcon2x from "leaflet/dist/images/marker-icon-2x.png";
 import markerIcon from "leaflet/dist/images/marker-icon.png";
 import markerShadow from "leaflet/dist/images/marker-shadow.png";
-import {
-  buildDailyPaths,
-  fmtClock,
-  formatCoordLabel,
-  journeySnapshots,
-  localDayKey,
-  type DrivingTrip,
-} from "../lib/path-history";
-import type { JourneyHistoryItem } from "../lib/trip";
+import { dailyPaths as pathsOf, fetchDayDrives, LISTED_DAYS, type DayTrip } from "../lib/daily-paths";
+import { dayLabel, fmtClock, localDayKey } from "../lib/date-utils";
 import { PATH_DRAWER_KEY, saveDrawerOpen } from "../lib/drawer-state";
 import { MAP_TILES, mapPoint } from "../lib/map-tiles";
-import { isValidGps, type VehicleSnapshot } from "../lib/vehicle";
+import { driveRoute } from "../lib/timeline";
+import type { Track } from "../lib/tracks";
+import { isValidGps } from "../lib/vehicle";
+import { LoadNote, useLoaded } from "./SimpleCharts";
 
 delete (L.Icon.Default.prototype as unknown as { _getIconUrl?: unknown })._getIconUrl;
 L.Icon.Default.mergeOptions({
@@ -27,13 +23,14 @@ L.Icon.Default.mergeOptions({
   shadowUrl: markerShadow,
 });
 
+const END_COLORS = ["#16a34a", "#dc2626"];
 const TRIP_COLORS = ["#2563eb", "#dc2626", "#16a34a", "#9333ea", "#ea580c", "#0891b2"];
 
 interface PathMapLeafletProps {
   activeDay: string | null;
   mapCenter: [number, number];
   focusPositions: [number, number][];
-  allTrips: DrivingTrip[];
+  allTrips: DayTrip[];
   highlightedTripIndex: number | null;
   showCurrent: boolean;
   current?: { lat: number; lng: number; ts: number } | null;
@@ -50,10 +47,11 @@ function MapLayout({ positions, enabled }: { positions: [number, number][]; enab
       map.invalidateSize({ animate: false });
       if (positions.length === 0) return;
       if (positions.length === 1) {
-        map.setView(positions[0], 15);
+        map.setView(positions[0], 15, { animate: false });
         return;
       }
-      map.fitBounds(L.latLngBounds(positions), { padding: [28, 28], maxZoom: 16 });
+      // 换日子会换一张地图，动画没放完就拆掉会报错
+      map.fitBounds(L.latLngBounds(positions), { padding: [28, 28], maxZoom: 16, animate: false });
     };
 
     layout();
@@ -183,29 +181,16 @@ function PathMapLeaflet({
                   interactive={false}
                 />
               ))}
-              {highlighted &&
-                trip.points.map((p, i) => {
-                  const [lat, lng] = mapPoint(p.lat, p.lng);
-                  const isStart = i === 0;
-                  const isEnd = i === trip.points.length - 1;
-                  const markerColor = isStart ? "#16a34a" : isEnd ? "#dc2626" : color;
-                  const radius = isStart || isEnd ? 7 : 4;
-                  return (
-                    <CircleMarker
-                      key={`${trip.index}-${p.ts}-${i}`}
-                      center={[lat, lng]}
-                      radius={radius}
-                      pathOptions={{
-                        color: markerColor,
-                        fillColor: markerColor,
-                        fillOpacity: 0.9,
-                        weight: 2,
-                      }}
-                    >
-                      <Tooltip direction="top" offset={[0, -4]}>{t`第 ${trip.index} 段 · ${isStart ? t`起点` : isEnd ? t`终点` : t`途经`} · ${fmtClock(p.ts)}`}</Tooltip>
-                    </CircleMarker>
-                  );
-                })}
+              {highlighted && positions.length >= 2 && [positions[0], positions[positions.length - 1]].map((center, i) => (
+                <CircleMarker
+                  key={`end-${trip.index}-${i}`}
+                  center={center}
+                  radius={7}
+                  pathOptions={{ color: END_COLORS[i], fillColor: END_COLORS[i], fillOpacity: 0.9, weight: 2 }}
+                >
+                  <Tooltip direction="top" offset={[0, -4]}>{t`第 ${trip.index} 段 · ${i ? t`终点` : t`起点`} · ${fmtClock(i ? trip.drive.endAt : trip.drive.startAt)}`}</Tooltip>
+                </CircleMarker>
+              ))}
             </Fragment>
           );
         })}
@@ -224,8 +209,9 @@ function PathMapLeaflet({
 }
 
 interface DailyPathMapProps {
-  history: VehicleSnapshot[];
-  journeys?: JourneyHistoryItem[];
+  /** 每次行程的路线，和上面的「轨迹与补能地点」是同一份 */
+  tracks: Track[];
+  stamp: unknown;
   current?: { lat: number; lng: number; ts: number } | null;
 }
 
@@ -235,27 +221,29 @@ function formatDistance(km: number): string {
   return `${Math.round(km * 1000)} m`;
 }
 
-function tripPositions(trip: DrivingTrip): [number, number][] {
-  return trip.points.map((p) => mapPoint(p.lat, p.lng));
+function tripPositions(trip: DayTrip): [number, number][] {
+  return trip.points.map(([lat, lng]) => mapPoint(lat, lng));
 }
 
-function TripSummary({ trip }: { trip: DrivingTrip }) {
+function TripSummary({ trip: { index, drive, points } }: { trip: DayTrip }) {
+  const route = driveRoute(drive);
   return (
-    <p className="path-trip-detail-inline muted">{t`第 ${trip.index} 段 · ${fmtClock(trip.startTime)} → ${fmtClock(trip.endTime)} · ${formatDistance(trip.distanceKm)}${" · "}${formatCoordLabel(trip.startLat, trip.startLng)} → ${formatCoordLabel(trip.endLat, trip.endLng)}`}</p>
+    <p className="path-trip-detail-inline muted">
+      {t`第 ${index} 段 · ${fmtClock(drive.startAt)} → ${fmtClock(drive.endAt)} · ${formatDistance(drive.distanceKm)}`}
+      {route && ` · ${route}`}
+      {points.length < 2 && t` · 这一段还没有路线`}
+    </p>
   );
 }
 
-export function DailyPathMap({ history, journeys, current }: DailyPathMapProps) {
+export function DailyPathMap({ tracks, stamp, current }: DailyPathMapProps) {
+  const { data: drives, error } = useLoaded(fetchDayDrives, stamp);
   const [selectedDay, setSelectedDay] = useState<string | null>(null);
   const [selectedTripIndex, setSelectedTripIndex] = useState<number | null>(null);
   const [hoverTripIndex, setHoverTripIndex] = useState<number | null>(null);
   const [open, setOpen] = useState(Boolean(window.nioAccount || workspaceKey));
 
-  const dailyPaths = useMemo(() => {
-    if (!open) return [];
-    // 只列开过车的日子
-    return buildDailyPaths(journeys?.length ? [...history, ...journeySnapshots(journeys)] : history).filter((path) => path.trips.length > 0);
-  }, [history, journeys, open]);
+  const dailyPaths = useMemo(() => drives && open ? pathsOf(drives, tracks) : [], [drives, tracks, open]);
 
   const activeDay = selectedDay ?? dailyPaths[0]?.day ?? null;
   const activePath = dailyPaths.find((p) => p.day === activeDay) ?? null;
@@ -275,7 +263,7 @@ export function DailyPathMap({ history, journeys, current }: DailyPathMapProps) 
   const focusPositions = useMemo<[number, number][]>(() => {
     if (highlightedTripIndex === null) return mapPositions;
     const trip = allTrips.find((t) => t.index === highlightedTripIndex);
-    if (!trip) return mapPositions;
+    if (!trip?.points.length) return mapPositions;
     return tripPositions(trip);
   }, [allTrips, highlightedTripIndex, mapPositions]);
 
@@ -301,12 +289,9 @@ export function DailyPathMap({ history, journeys, current }: DailyPathMapProps) 
     });
   }, [activePath]);
 
-  const summaryMeta =
-    dailyPaths.length === 0
-      ? t`最近没有行驶`
-      : activePath
-        ? t`${dailyPaths.length} 天 · ${activePath.label} · ${activePath.trips.length} 段 · ${formatDistance(activePath.distanceKm)}`
-        : t`${dailyPaths.length} 天记录`;
+  const summaryMeta = activePath
+    ? t`${dayLabel(activePath.day)} · ${activePath.trips.length} 段 · ${formatDistance(activePath.distanceKm)}`
+    : open && drives ? t`最近没有行驶` : "";
 
   const mapCenter =
     mapPositions[0] ??
@@ -319,7 +304,7 @@ export function DailyPathMap({ history, journeys, current }: DailyPathMapProps) 
     isValidGps(current.lat, current.lng) &&
     activeDay === localDayKey(current.ts);
 
-  const showLeaflet = open && activePath !== null && activePath.trips.length > 0;
+  const showLeaflet = open && mapPositions.length > 0;
 
   return (
     <details
@@ -336,12 +321,14 @@ export function DailyPathMap({ history, journeys, current }: DailyPathMapProps) 
         <span className="drawer-summary-meta">{summaryMeta}</span>
       </summary>
 
-      {open && dailyPaths.length === 0 && (
-        <p className="muted path-empty">{t`最近几天没有记录到行驶。开车后，当天的路径会画在这里；更早的路线在「行程记录」里看。`}</p>
+      {open && (error || !drives) && <LoadNote error={error} kept={drives !== null} />}
+      {open && drives && dailyPaths.length === 0 && (
+        <p className="muted path-empty">{t`还没有行程。开车后，当天的路径会画在这里。`}</p>
       )}
 
       {open && dailyPaths.length > 0 && (
         <>
+          <p className="muted path-empty">{t`列出最近 ${LISTED_DAYS} 个有行程的日子，更早的在「行程记录」里看。`}</p>
           <div className="path-day-tabs" role="tablist" aria-label={t`选择日期`}>
             {dailyPaths.map((path) => (
               <button
@@ -352,7 +339,7 @@ export function DailyPathMap({ history, journeys, current }: DailyPathMapProps) 
                 className={`path-day-tab${path.day === activeDay ? " active" : ""}`}
                 onClick={() => setSelectedDay(path.day)}
               >
-                <span className="path-day-tab-label">{path.label}</span>
+                <span className="path-day-tab-label">{dayLabel(path.day)}</span>
                 <span className="path-day-tab-meta">{t`${path.trips.length} 段 · ${formatDistance(path.distanceKm)}`}</span>
               </button>
             ))}
@@ -379,7 +366,7 @@ export function DailyPathMap({ history, journeys, current }: DailyPathMapProps) 
                     >
                       <span className="path-trip-tab-dot" aria-hidden="true" />
                       <span className="path-trip-tab-title">{t`第${trip.index}段`}</span>
-                      <span className="path-trip-tab-meta">{formatDistance(trip.distanceKm)}</span>
+                      <span className="path-trip-tab-meta">{formatDistance(trip.drive.distanceKm)}</span>
                     </button>
                   );
                 })}
